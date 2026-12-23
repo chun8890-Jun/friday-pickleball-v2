@@ -40,7 +40,7 @@ async function loadEvents(){
     if(!events.length){$("events").innerHTML='<div class="loading">目前尚無開放場次，請留意群組公告。</div>';return;}
     $("events").innerHTML=events.map(e=>{
       const closed=e.status!=="open",full=Number(e.confirmed)>=Number(e.capacity);
-      return `<article class="event-card"><h3>${esc(e.title||"歡樂打球")}</h3><div class="event-meta"><div>📅 ${esc(dateText(e.date))}（${esc(e.weekday||"")})</div><div>🕒 ${esc(e.startTime)}－${esc(e.endTime)}</div><div>📍 ${esc(e.venue)}</div><div>💰 每人 ${esc(e.fee)} 元</div>${e.description?`<div>ℹ️ ${esc(e.description)}</div>`:""}</div><div class="counts"><span class="pill">正取 ${e.confirmed||0}/${e.capacity}</span><span class="pill wait">候補 ${e.waitlist||0}</span></div><div class="card-actions"><button class="btn primary" ${closed?"disabled":""} onclick="openRegister('${esc(e.eventId)}','${esc(e.title||"歡樂打球")}')">${closed?"已截止":full?"加入候補／報名":"立即報名"}</button><button class="btn secondary" onclick="openCancel('${esc(e.eventId)}')">取消報名</button></div></article>`;
+      return `<article class="event-card"><h3>${esc(e.title||"歡樂打球")}</h3><div class="event-meta"><div>📅 ${esc(dateText(e.date))}（${esc(e.weekday||"")})</div><div>🕒 ${esc(e.startTime)}－${esc(e.endTime)}</div><div>📍 ${esc(e.venue)}</div><div>💰 每人 ${esc(e.fee)} 元</div>${e.description?`<div>ℹ️ ${esc(e.description)}</div>`:""}</div>${e.imageUrl&&/^https:\/\//i.test(e.imageUrl)?`<img src="${esc(e.imageUrl)}" alt="活動DM" style="width:100%;height:auto;border-radius:12px;margin:10px 0;">`:""}<div class="counts"><span class="pill">正取 ${e.confirmed||0}/${e.capacity}</span><span class="pill wait">候補 ${e.waitlist||0}</span></div><div class="card-actions"><button class="btn primary" ${closed?"disabled":""} onclick="openRegister('${esc(e.eventId)}','${esc(e.title||"歡樂打球")}')">${closed?"已截止":full?"加入候補／報名":"立即報名"}</button><button class="btn secondary" onclick="openCancel('${esc(e.eventId)}')">取消報名</button></div></article>`;
     }).join("");
   }catch(e){$("events").innerHTML=`<div class="loading">${esc(e.message)}</div>`;}
 }
@@ -68,7 +68,7 @@ $("adminLoginBtn").onclick=async()=>{
 $("logoutBtn").onclick=()=>{adminToken="";sessionStorage.removeItem("pickle_admin_token");hide("adminPanel");show("adminLoginBox");$("adminParticipants").innerHTML="";};
 $("eventForm").addEventListener("submit",async e=>{
   e.preventDefault();const b=e.submitter;b.disabled=true;
-  try{const r=await post({action:"adminAddEvent",token:adminToken,title:$("evTitle").value,date:$("evDate").value,startTime:$("evStart").value,endTime:$("evEnd").value,venue:$("evVenue").value,capacity:$("evCapacity").value,fee:$("evFee").value,description:$("evDescription").value});
+  try{const r=await post({action:"adminAddEvent",token:adminToken,title:$("evTitle").value,date:$("evDate").value,startTime:$("evStart").value,endTime:$("evEnd").value,venue:$("evVenue").value,capacity:$("evCapacity").value,fee:$("evFee").value,description:$("evDescription").value,imageUrl:$("evImageUrl").value});
     if(!r.ok)throw new Error(r.error);$("adminMessage").className="result success";$("adminMessage").textContent=r.message;$("eventForm").reset();$("evTitle").value="週五歡樂打球";$("evStart").value="20:00";$("evEnd").value="22:00";$("evCapacity").value=12;$("evFee").value=50;loadEvents();loadAdminEvents();
   }catch(err){$("adminMessage").className="result error";$("adminMessage").textContent=err.message;}finally{b.disabled=false;}
 });
