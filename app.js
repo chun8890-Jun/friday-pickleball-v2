@@ -1,7 +1,7 @@
 'use strict';
 // 2.0 測試版原有部署網址，請勿改成 1.0 的 API。
 const API_URL='https://script.google.com/macros/s/AKfycbxjoRLAqO3kr94Pur2eODe9_ajRgDgWsSad0zV65-B1AqmPPZw1IeTP1QAFTQOTdBqa/exec';
-const VERSION='2.0.1';
+const VERSION='2.0.2';
 const LEVELS=['沒有打過','初學者程度','能來回擊球程度'];
 const PADDLES=['自備球拍','沒有球拍，需租借公用球拍'];
 const $=id=>document.getElementById(id);
@@ -82,8 +82,8 @@ $('logout').onclick=logout;
 function dashNote(msg,error=false){note('dashMessage',msg,error);}
 async function loadDash(strict=false){try{const r=await api({action:'dashboard'});dash=r;const a=r.actor;
  $('dashTitle').textContent=a.role==='admin'?'管理員專區':'團主專區';$('dashIdentity').textContent=a.name+(a.teamName?' ｜ '+a.teamName:'');
- $('hostTab').classList.toggle('hidden',a.role!=='admin');$('profileTab').classList.toggle('hidden',a.role!=='host');
- $('profileForm').elements.name.value=a.name||'';$('profileForm').elements.teamName.value=a.teamName||'';
+ $('hostTab').classList.toggle('hidden',a.role!=='admin');show('profileTab');
+ const admin=a.role==='admin',pf=$('profileForm');$('profileNameLabel').textContent=admin?'管理員顯示名稱':'團主名稱';$('profileTeamLabel').textContent=admin?'團名（選填）':'團名';pf.elements.name.value=a.name||'';pf.elements.teamName.value=a.teamName||'';pf.elements.teamName.required=!admin;['currentPassword','password'].forEach(n=>{pf.elements[n].disabled=admin;pf.elements[n].closest('label').classList.toggle('hidden',admin);});
  renderManaged();renderVenues();renderMembers();renderHosts();return r;
  }catch(err){if(strict)throw err;dashNote(err.message,true);if(/重新登入|逾時|權限已變更/.test(err.message)){token='';dash=null;hide('dashboard');show('publicPanel');alert(err.message);}}}
 $('dashRefresh').onclick=async()=>{await loadDash();if(participantEvent)await viewParticipants(participantEvent);};
@@ -99,9 +99,9 @@ function bindMembers(){const x=$('modalBody').querySelector('.member-mode');if(x
 function codesText(added){return added?.length?'\n請私下轉告各球友取消碼：\n'+added.map(a=>a.name+'：'+a.cancelCode+'（'+(a.status==='confirmed'?'正取':'候補 '+a.queueNo)+'）').join('\n'):'';}
 function inputField(label,name,value='',extra=''){return '<label>'+label+'<input name="'+name+'" value="'+esc(value)+'" '+extra+'></label>';}
 function openEvent(id='',copy=false){const e=id?eventById(id,true):{},newEvent=!id||copy,venues=dash.venues,def=venues.find(v=>yes(v.isDefault));let uploaded=e.imageUrl||'';
- const admin=dash.actor.role==='admin';const title=copy?'複製場次（只複製設定）':id?'編輯場次':'新增場次';
+ const admin=dash.actor.role==='admin'&&(!id||copy||e.ownerId==='admin');const ownSource=e.ownerId==='admin';const title=copy?'複製場次（只複製設定）':id?'編輯場次':'新增場次';
  modal(title,'<form><div class="form-grid">'+inputField('活動名稱','title',e.title||'歡樂打球','required maxlength="80"')+inputField('日期','date',copy?'':e.date||'','required type="date"')+inputField('開始時間','startTime',e.startTime||'20:00','required type="time"')+inputField('結束時間','endTime',e.endTime||'22:00','required type="time"')+
- (admin?inputField('開團團主名稱','hostName',e.hostName||'管理員','maxlength="40"')+inputField('團名（選填）','teamName',e.teamName||'','maxlength="80"'):'')+
+ (admin?inputField('本場團主名稱（留空沿用個人設定）','hostName',ownSource?e.hostNameOverride||'':'','maxlength="40" placeholder="'+esc(dash.actor.name)+'"')+inputField('本場團名（留空沿用個人設定）','teamName',ownSource?e.teamNameOverride||'':'','maxlength="80" placeholder="'+esc(dash.actor.teamName||'')+'"'):'')+
  '<label class="span2">選擇常用地址<select id="savedVenue"><option value="">自行輸入</option>'+venues.map(v=>opt(v.venueId,v.venue+'｜'+v.address,'')).join('')+'</select></label>'+inputField('場地名稱','venue',e.venue||def?.venue||'','required maxlength="80"')+inputField('詳細地址','address',e.address||def?.address||'','maxlength="200"')+
  inputField('正取人數上限','capacity',e.capacity||8,'type="number" min="1" max="300" required')+inputField('候補上限（留空不限）','waitLimit',e.waitLimit??'','type="number" min="0" max="300"')+
  inputField('每人活動費用（元）','fee',e.fee??80,'type="number" min="0" max="100000" required')+inputField('開始前幾小時截止報名／取消','cutoffHours',e.cutoffHours??4,'type="number" min="0" max="168" required')+
@@ -136,7 +136,8 @@ async function viewParticipants(id,scroll=false){const e=eventById(id,true);part
  function openMember(id=''){const m=dash.members.find(m=>m.memberId===id)||{};modal(id?'編輯團友':'新增固定團友','<form>'+inputField('姓名／暱稱','name',m.name,'required maxlength="40"')+'<label>球技程度<select name="level">'+options(LEVELS,m.level)+'</select></label><label>球拍需求<select name="paddleRental">'+options(PADDLES,m.paddleRental)+'</select></label><button class="btn primary full">儲存團友</button></form>',async(d,f)=>{const r=await api({...d,action:'memberSave',memberId:id});disableForm(f);await loadDash();return r;});}
  $('addMember').onclick=()=>openMember();$('memberSearch').oninput=renderMembers;
  function renderHosts(){if(!dash)return;const labels={pending:'待審核',approved:'已開通',rejected:'未通過',disabled:'已停用'};
- $('hosts').innerHTML=dash.hosts.map(h=>'<div class="admin-event"><div class="admin-event-head"><strong>'+esc(h.name)+'｜'+esc(h.teamName)+'</strong><span class="tag '+esc(h.status)+'">'+esc(labels[h.status]||h.status)+'</span></div><p>帳號：'+esc(h.username)+'</p><div class="card-actions">'+(h.status!=='approved'?button('核准開通','approve',h.hostId,'primary small'):'')+(h.status==='pending'?button('不通過','reject',h.hostId,'danger small'):'')+(h.status==='approved'?button('停用帳號','disable',h.hostId,'danger small'):'')+button('重設團主密碼','resetHost',h.hostId,'secondary small')+'</div></div>').join('')||'<p class="empty">目前沒有團主申請。</p>';}
+ $('hosts').innerHTML=dash.hosts.map(h=>'<div class="admin-event"><div class="admin-event-head"><strong>'+esc(h.name)+'｜'+esc(h.teamName)+'</strong><span class="tag '+esc(h.status)+'">'+esc(labels[h.status]||h.status)+'</span></div><p>帳號：'+esc(h.username)+'</p><div class="card-actions">'+(h.status!=='approved'?button('核准開通','approve',h.hostId,'primary small'):'')+(h.status==='pending'?button('不通過','reject',h.hostId,'danger small'):'')+(h.status==='approved'?button('停用帳號','disable',h.hostId,'danger small'):'')+button('編輯名稱／團名','renameHost',h.hostId,'secondary small')+button('重設團主密碼','resetHost',h.hostId,'secondary small')+'</div></div>').join('')||'<p class="empty">目前沒有團主申請。</p>';}
+ function renameHost(id){const h=dash.hosts.find(h=>h.hostId===id);if(!h)return;modal('編輯團主名稱與團名','<form>'+inputField('團主名稱','name',h.name,'required maxlength="40"')+inputField('團名','teamName',h.teamName,'required maxlength="80"')+'<button class="btn primary full">儲存名稱</button></form>',async(d,f)=>{const r=await api({...d,action:'hostRename',hostId:id});disableForm(f);await loadDash();await loadEvents();return r;});}
  function resetHost(id){modal('重設團主密碼','<p class="muted">請私下轉告團主新密碼，並提醒團主自行登入更改。</p><form><label>新密碼（至少 12 字元）<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><button class="btn primary full">重設密碼</button></form>',async(d,f)=>{const r=await api({...d,action:'hostReset',hostId:id});f.reset();disableForm(f);await loadDash();return r;});}
  $('profileForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;try{const r=await api({...dataForm(e.target),action:'profile'});e.target.elements.currentPassword.value='';e.target.elements.password.value='';if(r.relogin){alert(r.message);logout();}else{dashNote(r.message);await loadDash();await loadEvents();}}catch(err){dashNote(err.message,true);}finally{btn.disabled=false;}};
  document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const id=b.dataset.id,act=b.dataset.act;b.disabled=true;
@@ -151,7 +152,7 @@ async function viewParticipants(id,scroll=false){const e=eventById(id,true);part
  case 'editVenue':openVenue(id);break;case 'editMember':openMember(id);break;
  case 'deleteVenue':case 'deleteMember':if(confirm('確定刪除？不影響已建立的活動及報名。')){const r=await api({action:act==='deleteVenue'?'venueDelete':'memberDelete',[act==='deleteVenue'?'venueId':'memberId']:id});dashNote(r.message);await loadDash();}break;
  case 'approve':case 'reject':case 'disable':if(confirm('確定變更此團主帳號狀態？')){const r=await api({action:'hostStatus',hostId:id,status:{approve:'approved',reject:'rejected',disable:'disabled'}[act]});dashNote(r.message);await loadDash();}break;
- case 'resetHost':resetHost(id);break;
+ case 'resetHost':resetHost(id);break;case 'renameHost':renameHost(id);break;
  case 'deleteReg':case 'publicName':case 'swap':case 'resetCode':{
  const ask={deleteReg:'確定永久刪除此筆報名？候補將依序遞補。',publicName:b.dataset.public==='true'?'確認已取得球友同意公開姓名？':'確定隱藏姓名？',swap:'確認與候補第一位互換？原正取將排在候補最後。',resetCode:'確定重設取消碼？舊取消碼將失效。'}[act];if(!confirm(ask))break;
  const r=await api({action:{deleteReg:'deleteRegistration',publicName:'publicName',swap:'swapRegistration',resetCode:'resetCancelCode'}[act],registrationId:id,publicName:b.dataset.public||''});dashNote(r.message);if(r.cancelCode)alert(r.message+'：'+r.cancelCode);await loadDash();await viewParticipants(participantEvent);await loadEvents();break;}
