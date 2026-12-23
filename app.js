@@ -1,175 +1,160 @@
-// 將此處替換成 Apps Script「網頁應用程式」部署網址（結尾 /exec）
-const API_URL = "https://script.google.com/macros/s/AKfycbxjoRLAqO3kr94Pur2eODe9_ajRgDgWsSad0zV65-B1AqmPPZw1IeTP1QAFTQOTdBqa/exec";let adminToken = sessionStorage.getItem("pickle_admin_token") || "";
-const $ = id => document.getElementById(id);
-const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const dateText = v => {if(!v)return "";const d=new Date(v);return isNaN(d)?String(v):d.toLocaleDateString("zh-TW",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Asia/Taipei"});};
-function jsonp(params){
-  return new Promise((resolve,reject)=>{
-    if(!API_URL.startsWith("https://"))return reject(new Error("請先設定 Apps Script 部署網址"));
-    const cb="jsonp_"+Date.now()+"_"+Math.random().toString(36).slice(2);
-    const script=document.createElement("script");const timer=setTimeout(()=>finish(new Error("連線逾時")),15000);
-    function finish(err,data){clearTimeout(timer);delete window[cb];script.remove();err?reject(err):resolve(data);}
-    window[cb]=data=>finish(null,data);
-    script.onerror=()=>finish(new Error("無法連線 Apps Script，請檢查部署權限及網址"));
-    script.src=API_URL+"?"+new URLSearchParams({...params,callback:cb}).toString();document.body.appendChild(script);
-  });
-}
+'use strict';
+// 2.0 測試版原有部署網址，請勿改成 1.0 的 API。
+const API_URL='https://script.google.com/macros/s/AKfycbxjoRLAqO3kr94Pur2eODe9_ajRgDgWsSad0zV65-B1AqmPPZw1IeTP1QAFTQOTdBqa/exec';
+const VERSION='2.0.1';
+const LEVELS=['沒有打過','初學者程度','能來回擊球程度'];
+const PADDLES=['自備球拍','沒有球拍，需租借公用球拍'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const yes=v=>v===true||v==='true'||v==='1';
+const options=(items,selected)=>items.map(x=>'<option '+(x===selected?'selected':'')+'>'+esc(x)+'</option>').join('');
+const opt=(v,t,selected)=>'<option value="'+esc(v)+'" '+(String(v)===String(selected)?'selected':'')+'>'+esc(t)+'</option>';
+const button=(label,act,id='',cls='secondary',extra='')=>'<button type="button" class="btn '+cls+'" data-act="'+esc(act)+'" data-id="'+esc(id)+'" '+extra+'>'+esc(label)+'</button>';
+const show=id=>$(id).classList.remove('hidden'),hide=id=>$(id).classList.add('hidden');
+const dataForm=form=>Object.fromEntries(new FormData(form).entries());
+const statusText=e=>e.status==='cancelled'?'活動取消':e.status==='deleted'||e.status==='hidden'?'已隱藏':e.past?'已結束':e.registrationClosed?'已截止':e.confirmed>=e.capacity?(e.waitFull?'已額滿':'開放候補'):'開放報名';
+const fmtDate=v=>v||'';
+const fmtDeadline=v=>v?new Date(v).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'未設定';
+const imageURL=url=>/^https:\/\//i.test(url||'')||url==='20270101.jpg'?url:'';
+let events=[],dash=null,token='',participantEvent='',modalBusy=false,publicDataLoaded=false;
+let selectedEvent=new URL(location.href).searchParams.get('event')||'';
+let dashboardTab='manage';
+function jsonp(params){return new Promise((resolve,reject)=>{
+ const cb='jsonp_'+Date.now()+'_'+Math.random().toString(36).slice(2),script=document.createElement('script');
+ let done=false;const timer=setTimeout(()=>finish(new Error('連線逾時')),18000);
+ function finish(error,value){if(done)return;done=true;clearTimeout(timer);delete window[cb];script.remove();error?reject(error):resolve(value);}
+ window[cb]=value=>finish(null,value);script.onerror=()=>finish(new Error('無法連線 Apps Script，請檢查部署網址及權限'));
+ script.src=API_URL+'?'+new URLSearchParams({...params,callback:cb});script.referrerPolicy='no-referrer';document.head.appendChild(script);
+});}
 async function post(data){
-  if(!API_URL.startsWith("https://"))throw new Error("請先設定 Apps Script 部署網址");
-  const requestId=crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random();
-  // simple form-urlencoded POST avoids CORS preflight; result is retrieved separately via JSONP.
-  const body=new URLSearchParams({...data,requestId});
-  await fetch(API_URL,{method:"POST",mode:"no-cors",body,headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"}});
-  for(let i=0;i<12;i++){
-    await new Promise(r=>setTimeout(r,900));
-    const result=await jsonp({action:"getResult",requestId});
-    if(!result.pending)return result;
-  }
-  throw new Error("系統尚未回覆，請稍後重新整理確認，避免重複送出。");
+ const requestId=crypto.randomUUID(),proof=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
+ try{await fetch(API_URL,{method:'POST',mode:'no-cors',body:new URLSearchParams({...data,requestId,proof}),headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},referrerPolicy:'no-referrer'});}
+ catch(err){throw new Error('連線中斷，請先更新頁面確認是否已送出，避免重複操作');}
+ for(let i=0;i<25;i++){await new Promise(r=>setTimeout(r,i<3?600:1200));const r=await jsonp({action:'getResult',requestId,proof});if(!r.pending){if(!r.ok)throw new Error(r.error||'操作失敗');return r;}}
+ throw new Error('系統尚未回覆，請先重新整理確認結果，勿重複送出。');
 }
-function show(id){$(id).classList.remove("hidden");}
-function hide(id){$(id).classList.add("hidden");}
-document.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>hide(b.dataset.close)));
-document.querySelectorAll(".modal").forEach(m=>m.addEventListener("click",e=>{if(e.target===m)m.classList.add("hidden")}));
-function notice(msg){$("notice").textContent=msg;$("notice").classList.remove("hidden");}
-async function loadEvents(){
-  $("events").innerHTML='<div class="loading">正在載入場次…</div>';
-  try{
-    const res=await jsonp({action:"getEvents"});if(!res.ok)throw new Error(res.error||"讀取失敗");
-    const events=res.data||[];$("updatedAt").textContent="更新時間："+new Date().toLocaleTimeString("zh-TW");
-    if(!events.length){$("events").innerHTML='<div class="loading">目前尚無開放場次，請留意群組公告。</div>';return;}
-    $("events").innerHTML=events.map(e=>{
-      const closed=e.status!=="open",full=Number(e.confirmed)>=Number(e.capacity);
-      return `<article class="event-card"><h3>${esc(e.title||"歡樂打球")}</h3><div class="event-meta"><div>📅 ${esc(dateText(e.date))}（${esc(e.weekday||"")})</div><div>🕒 ${esc(e.startTime)}－${esc(e.endTime)}</div><div>📍 ${esc(e.venue)}</div><div>💰 每人 ${esc(e.fee)} 元</div>${e.description?`<div>ℹ️ ${esc(e.description)}</div>`:""}</div>${e.imageUrl&&/^https:\/\//i.test(e.imageUrl)?`<img src="${esc(e.imageUrl)}" alt="活動DM" style="width:100%;height:auto;border-radius:12px;margin:10px 0;">`:""}<div class="counts"><span class="pill">正取 ${e.confirmed||0}/${e.capacity}</span><span class="pill wait">候補 ${e.waitlist||0}</span></div><div class="card-actions"><button class="btn primary" ${closed?"disabled":""} onclick="openRegister('${esc(e.eventId)}','${esc(e.title||"歡樂打球")}')">${closed?"已截止":full?"加入候補／報名":"立即報名"}</button><button class="btn secondary" onclick="openCancel('${esc(e.eventId)}')">取消報名</button></div></article>`;
-    }).join("");
-  }catch(e){$("events").innerHTML=`<div class="loading">${esc(e.message)}</div>`;}
+const api=p=>post({...p,token});
+function note(id,msg,error=false){const el=$(id);el.textContent=msg;el.classList.remove('hidden','error','success');el.classList.add(error?'error':'success');}
+function result(msg,error=false){const el=$('modalResult');el.className='result '+(error?'error':'success');el.textContent=msg;}
+function modal(title,body,submit){if(modalBusy)return;$('modalTitle').textContent=title;$('modalBody').innerHTML=body;result('');
+ if(!$('modal').open)$('modal').showModal();const form=$('modalBody').querySelector('form');
+ if(form&&submit)form.addEventListener('submit',async e=>{e.preventDefault();if(modalBusy)return;modalBusy=true;const btn=e.submitter;btn.disabled=true;result('處理中，請稍候…');try{const r=await submit(dataForm(form),form);if(r!==undefined)result(typeof r==='string'?r:r.message||'完成');}catch(err){result(err.message,true);}finally{modalBusy=false;if(btn.isConnected)btn.disabled=false;}});
 }
-window.openRegister=(id,title)=>{$("regEventId").value=id;$("regEventName").textContent=title;$("regResult").textContent="";$("registerForm").reset();$("regEventId").value=id;show("registerModal")};
-window.openCancel=id=>{$("cancelEventId").value=id;$("cancelResult").textContent="";$("cancelForm").reset();$("cancelEventId").value=id;show("cancelModal")};
-$("registerForm").addEventListener("submit",async e=>{
-  e.preventDefault();const btn=e.submitter;btn.disabled=true;$("regResult").textContent="送出中…";
-  try{const r=await post({action:"register",eventId:$("regEventId").value,name:$("regName").value,cancelCode:$("regCancelCode").value,level:$("regLevel").value});
-    if(!r.ok)throw new Error(r.error);$("regResult").className="result success";$("regResult").textContent=r.message+"\n請保存取消碼："+r.cancelCode+"\n取消報名時需要使用此碼。";$("registerForm").reset();loadEvents();
-  }catch(err){$("regResult").className="result error";$("regResult").textContent=err.message;}finally{btn.disabled=false;}
-});
-$("cancelForm").addEventListener("submit",async e=>{
-  e.preventDefault();const btn=e.submitter;btn.disabled=true;$("cancelResult").textContent="處理中…";
-  try{const r=await post({action:"cancel",eventId:$("cancelEventId").value,name:$("cancelName").value,cancelCode:$("cancelCode").value});
-    if(!r.ok)throw new Error(r.error);$("cancelResult").className="result success";$("cancelResult").textContent=r.message;loadEvents();
-  }catch(err){$("cancelResult").className="result error";$("cancelResult").textContent=err.message;}finally{btn.disabled=false;}
-});
-$("refreshBtn").onclick=loadEvents;$("adminOpen").onclick=()=>show("adminModal");
-$("adminLoginBtn").onclick=async()=>{
-  const b=$("adminLoginBtn");b.disabled=true;$("adminMessage").textContent="驗證中…";
-  try{const r=await post({action:"adminLogin",pin:$("adminPin").value});if(!r.ok)throw new Error(r.error);
-    adminToken=r.token;sessionStorage.setItem("pickle_admin_token",adminToken);show("adminPanel");hide("adminLoginBox");$("adminMessage").textContent="登入成功";loadAdminEvents();
-  }catch(e){$("adminMessage").className="result error";$("adminMessage").textContent=e.message;}finally{b.disabled=false;}
-};
-$("logoutBtn").onclick=()=>{adminToken="";sessionStorage.removeItem("pickle_admin_token");hide("adminPanel");show("adminLoginBox");$("adminParticipants").innerHTML="";};
-$("eventForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const b = e.submitter;
-  b.disabled = true;
-
-  try {
-    let imageUrl = $("evImageUrl").value.trim();
-    const file = $("evImageFile")?.files[0];
-
-    if (file) {
-      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-        throw new Error("請選擇 JPG、PNG 或 WEBP 圖片");
-      }
-
-      if (file.size > 5 * 1024 * 1024) {
-        throw new Error("圖片不可超過 5MB");
-      }
-
-      $("adminMessage").textContent = "圖片上傳中，請稍候…";
-
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.split(",")[1]);
-        reader.onerror = () => reject(new Error("圖片讀取失敗"));
-        reader.readAsDataURL(file);
-      });
-
-      const upload = await post({
-        action: "adminUploadImage",
-        token: adminToken,
-        fileName: file.name,
-        mimeType: file.type,
-        base64: base64
-      });
-
-      if (!upload.ok || !upload.imageUrl) {
-        throw new Error(upload.error || "圖片上傳失敗");
-      }
-
-      imageUrl = upload.imageUrl;
-    }
-
-    $("adminMessage").textContent = "新增場次中…";
-
-    const r = await post({
-      action: "adminAddEvent",
-      token: adminToken,
-      title: $("evTitle").value,
-      date: $("evDate").value,
-      startTime: $("evStart").value,
-      endTime: $("evEnd").value,
-      venue: $("evVenue").value,
-      capacity: $("evCapacity").value,
-      fee: $("evFee").value,
-      description: $("evDescription").value,
-      imageUrl: imageUrl
-    });
-
-    if (!r.ok) throw new Error(r.error);
-
-    $("adminMessage").className = "result success";
-    $("adminMessage").textContent = r.message;
-    $("eventForm").reset();
-    $("evTitle").value = "週五歡樂打球";
-    $("evStart").value = "20:00";
-    $("evEnd").value = "22:00";
-    $("evCapacity").value = 12;
-    $("evFee").value = 50;
-
-    loadEvents();
-    loadAdminEvents();
-
-  } catch (err) {
-    $("adminMessage").className = "result error";
-    $("adminMessage").textContent = err.message;
-  } finally {
-    b.disabled = false;
-  }
-});
-async function loadAdminEvents(){
-  try{const r=await jsonp({action:"getEvents"});if(!r.ok)throw new Error(r.error);
-    $("adminEvents").innerHTML=(r.data||[]).map(e=>`<div class="admin-event"><div class="admin-event-head"><strong>${esc(e.title)} · ${esc(dateText(e.date))}</strong><span class="tag">${e.status==="open"?"開放":"已截止"}</span></div><p>${esc(e.startTime)}－${esc(e.endTime)}｜${esc(e.venue)}｜正取 ${e.confirmed}/${e.capacity}｜候補 ${e.waitlist}</p><div class="card-actions"><button class="btn secondary small" onclick="viewParticipants('${esc(e.eventId)}')">報名名單</button><button class="btn secondary small" onclick="toggleEvent('${esc(e.eventId)}','${e.status==="open"?"closed":"open"}')">${e.status==="open"?"停止報名":"重新開放"}</button><button class="btn danger small" onclick="deleteEvent('${esc(e.eventId)}')">隱藏場次</button></div></div>`).join("")||"目前沒有場次";
-  }catch(e){$("adminEvents").textContent=e.message;}
+function closeModal(){if(!modalBusy&&$('modal').open)$('modal').close();}
+$('modalClose').onclick=closeModal;$('modal').addEventListener('cancel',e=>{if(modalBusy)e.preventDefault();});
+$('modal').addEventListener('close',()=>{$('modalBody').innerHTML='';result('');});
+function shareURL(id){const url=new URL(location.href);url.search='';url.hash='';url.searchParams.set('event',id);return url.href;}
+async function share(id){const url=shareURL(id);try{await navigator.clipboard.writeText(url);alert('場次網址已複製，可貼到 LINE 群組');}catch(e){prompt('請複製場次網址',url);}}
+function rosterHTML(e){if(e.past||e.status==='cancelled')return '';const names=(v)=>v?.length?'<ol>'+v.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ol>':'<p class="muted">暫無</p>';
+ return '<details class="roster" open><summary>報名名單（正取 '+e.confirmed+'／候補 '+e.waitlist+'）</summary><div class="roster-cols"><div><h4>正取</h4>'+names(e.confirmedNames)+'</div><div><h4>候補</h4>'+names(e.waitlistNames)+'</div></div></details>';}
+function mapLink(e){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(e.address||e.venue);}
+function publicCard(e){const full=e.confirmed>=e.capacity,regClosed=e.registrationClosed||(full&&e.waitFull),img=imageURL(e.imageUrl),progress=Math.max(0,Math.min(100,e.confirmed/Math.max(1,e.capacity)*100));
+ return '<article class="event-card"><div class="card-title"><h3>'+esc(e.title||'歡樂打球')+'</h3><span class="tag '+(e.registrationClosed?'closed':full?'wait':'')+'">'+esc(statusText(e))+'</span></div><div class="role-line">團主：'+esc(e.hostName)+(e.teamName?' ｜ '+esc(e.teamName):'')+'</div><div class="event-meta"><div>📅 '+esc(fmtDate(e.date))+' '+esc(e.weekday)+'　'+esc(e.startTime)+'–'+esc(e.endTime)+'</div><div>📍 '+esc(e.venue)+'</div>'+(e.address?'<div class="address">'+esc(e.address)+'　<a href="'+esc(mapLink(e))+'" target="_blank" rel="noopener noreferrer">地圖導航</a></div>':'')+'<div>每人 '+esc(e.fee||0)+' 元</div><div class="status-note">截止：'+esc(fmtDeadline(e.deadline))+'</div></div>'+
+ (e.announcement?'<p class="announce">'+esc(e.announcement)+'</p>':'')+(e.description?'<div class="description">'+esc(e.description)+'</div>':'')+(img?'<a class="image-link" href="'+esc(img)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" class="dm" src="'+esc(img)+'" alt="活動 DM"></a>':'')+
+ '<div class="counts"><span class="pill">正取 '+e.confirmed+'/'+e.capacity+'</span><span class="pill wait">候補 '+e.waitlist+(e.waitLimit===null?'':'/'+e.waitLimit)+'</span></div><div class="progress"><span style="width:'+progress+'%"></span></div>'+rosterHTML(e)+'<div class="card-actions">'+button(regClosed?(e.registrationClosed?'已截止':'候補額滿'):full?'加入候補':'立即報名','register',e.eventId,'primary',regClosed?'disabled':'')+button('取消報名','cancel',e.eventId,'secondary',e.cancellationClosed?'disabled':'')+button('複製場次連結','share',e.eventId,'secondary')+'<a class="btn secondary" href="https://social-plugins.line.me/lineit/share?url='+encodeURIComponent(shareURL(e.eventId))+'" target="_blank" rel="noopener noreferrer">LINE 分享</a></div></article>';
 }
-window.viewParticipants=async id=>{
-  try{const r=await jsonp({action:"getParticipants",eventId:id,token:adminToken});if(!r.ok)throw new Error(r.error);
-    const list=r.data||[];$("adminParticipants").innerHTML="<h3>報名名單</h3>"+(list.length?`<div class="table-wrap"><table><thead><tr><th>姓名</th><th>狀態</th><th>操作</th></tr></thead><tbody>${list.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.status==="confirmed"?"正取":p.status==="waitlist"?"候補":"已取消")}</td><td><button class="btn secondary small" onclick="cycleStatus('${esc(p.registrationId)}','${p.status}')">調整狀態</button><button class="btn danger small" onclick="deleteRegistration('${esc(p.registrationId)}','${esc(id)}')">刪除報名</button></td></tr>`).join("")}</tbody></table></div>`:"尚無報名資料");
-  }catch(e){$("adminParticipants").textContent=e.message;}
-};
-window.deleteRegistration=async(id,eventId)=>{
-  if(!confirm("確定刪除此筆報名？"))return;
-  try{
-    const r=await post({
-      action:"adminDeleteRegistration",
-      token:adminToken,
-      registrationId:id
-    });
-    if(!r.ok)throw new Error(r.error);
-    await viewParticipants(eventId);
-    loadAdminEvents();
-    loadEvents();
-  }catch(e){alert(e.message);}
-};
-window.cycleStatus=async(id,status)=>{const next=status==="confirmed"?"waitlist":status==="waitlist"?"cancelled":"confirmed";const r=await post({action:"adminUpdateStatus",token:adminToken,registrationId:id,status:next});if(!r.ok)alert(r.error);else{loadAdminEvents();}};
-window.toggleEvent=async(id,status)=>{const evs=await jsonp({action:"getEvents"});const e=evs.data.find(x=>x.eventId===id);if(!e)return;const r=await post({action:"adminUpdateEvent",token:adminToken,eventId:id,date:e.date,startTime:e.startTime,endTime:e.endTime,venue:e.venue,capacity:e.capacity,fee:e.fee,title:e.title,description:e.description,status});if(!r.ok)alert(r.error);loadAdminEvents();loadEvents();};
-window.deleteEvent=async id=>{if(!confirm("確定隱藏此場次？既有報名紀錄會保留。"))return;const r=await post({action:"adminDeleteEvent",token:adminToken,eventId:id});if(!r.ok)alert(r.error);loadAdminEvents();loadEvents();};
-loadEvents();
+function renderEvents(){if(!publicDataLoaded)return;let list=events.slice();const q=$('search').value.trim().toLowerCase(),date=$('filterDate').value,host=$('filterHost').value,mode=$('filterStatus').value;
+ if(selectedEvent){list=list.filter(e=>e.eventId===selectedEvent);show('showAll');}else{hide('showAll');list=list.filter(e=>(!q||[e.title,e.venue,e.address,e.hostName,e.teamName].join(' ').toLowerCase().includes(q))&&(!date||e.date===date)&&(!host||e.hostName===host)&&(mode==='all'||mode==='history'&&e.past||mode==='upcoming'&&!e.past||mode==='available'&&!e.registrationClosed&&!(e.confirmed>=e.capacity&&e.waitFull)));}
+ $('events').innerHTML=list.map(publicCard).join('')||'<p class="loading">'+(selectedEvent?'此場次不存在、已隱藏或已移除。':'沒有符合的場次。')+'</p>';
+}
+async function loadEvents(){try{const r=await jsonp({action:'getEvents'});if(!r.ok)throw new Error(r.error);if(r.version!==VERSION)throw new Error('後端尚未升級成功，請先完成新版 Apps Script 部署');
+ events=r.data||[];publicDataLoaded=true;const names=[...new Set(events.map(e=>e.hostName))];let h=$('filterHost').value;$('filterHost').innerHTML=opt('','所有團主',h)+names.map(n=>opt(n,n,h)).join('');
+ $('updatedAt').textContent='更新：'+new Date().toLocaleTimeString('zh-TW');hide('notice');renderEvents();
+ }catch(err){note('notice',err.message,true);if(!publicDataLoaded)$('events').innerHTML='<p class="loading">場次載入失敗，請點選更新場次。</p>';}}
+ $('refreshBtn').onclick=loadEvents;['search','filterDate','filterHost','filterStatus'].forEach(id=>$(id).addEventListener('input',renderEvents));
+ $('showAll').onclick=()=>{selectedEvent='';const u=new URL(location.href);u.searchParams.delete('event');history.replaceState(null,'',u.href);renderEvents();};
+ function eventById(id,managed=false){const e=(managed?dash?.events:events)?.find(e=>e.eventId===id);if(!e)throw new Error('找不到場次，請重新整理');return e;}
+ function regFields(publicForm=true){return '<label>姓名／暱稱<input name="name" required maxlength="40" placeholder="請輸入報名姓名"></label><label>自訂四位數取消碼<input name="cancelCode" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" '+(!publicForm?'value="'+String(crypto.getRandomValues(new Uint16Array(1))[0]%10000).padStart(4,'0')+'"':'')+' placeholder="請設定四位數字"></label><label>球技程度<select name="level">'+options(LEVELS,LEVELS[0])+'</select></label><label>球拍需求<select name="paddleRental">'+options(PADDLES,PADDLES[0])+'</select></label><label class="choice"><input type="checkbox" name="publicName" value="true" '+(publicForm?'required':'')+'><span>'+(publicForm?'我同意此姓名／暱稱顯示於公開報名名單。':'已取得球友同意，公開顯示此姓名／暱稱。')+'</span></label>';}
+ function disableForm(form){form.querySelectorAll('input,select,textarea,button').forEach(el=>el.disabled=true);}
+ function openRegister(id,managed=false){const e=eventById(id,managed);modal(managed?'代為報名':'活動報名','<p class="muted">'+esc(e.title)+'｜'+esc(e.date)+' '+esc(e.startTime)+'</p><form>'+regFields(!managed)+'<button class="btn primary full" type="submit">送出報名</button></form>',async(d,form)=>{
+  const r=await (managed?api:post)({...d,action:managed?'managerRegister':'register',eventId:id});disableForm(form);await loadEvents();if(managed){await loadDash();await viewParticipants(id);}return r.message+'\n取消碼：'+r.cancelCode+'（請私下保存或轉告球友）';
+ });}
+ function openCancel(id){const e=eventById(id);modal('取消報名','<p class="muted">'+esc(e.title)+'</p><form><label>報名姓名／暱稱<input name="name" required maxlength="40"></label><label>取消碼<input name="cancelCode" required inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6"></label><button class="btn danger full">確認取消</button></form>',async(d,f)=>{const r=await post({...d,action:'cancel',eventId:id});disableForm(f);await loadEvents();return r;});}
+function openLogin(){modal('團主／管理員登入','<form><label>登入身分<select name="role" id="loginRole"><option value="host">團主</option><option value="admin">管理員</option></select></label><label id="usernameLabel">團主帳號<input name="username" autocomplete="username" required></label><label>密碼<input name="password" type="password" required autocomplete="current-password"></label><button class="btn primary full">登入</button></form>',async(d,f)=>{
+ const r=await post(d.role==='admin'?{action:'adminLogin',pin:d.password}:{action:'hostLogin',username:d.username,password:d.password});token=r.token;
+ try{await loadDash(true);}catch(err){token='';throw err;}f.reset();$('modal').close();hide('publicPanel');show('dashboard');switchTab('manage');return undefined;
+ });$('loginRole').onchange=()=>{const admin=$('loginRole').value==='admin';$('usernameLabel').classList.toggle('hidden',admin);$('usernameLabel').querySelector('input').required=!admin;};}
+function openApply(){modal('申請團主','<p class="muted">申請後需由管理員核准，才可登入開團。</p><form><label>團主名稱<input name="name" required maxlength="40"></label><label>團名<input name="teamName" required maxlength="80"></label><label>帳號（英文、數字、底線）<input name="username" required pattern="[A-Za-z0-9_.-]{4,40}" autocomplete="username"></label><label>自訂密碼（至少 12 字元，包含英文及數字）<input name="password" required minlength="12" maxlength="128" type="password" autocomplete="new-password"></label><label>再次確認密碼<input name="confirmPassword" required type="password" autocomplete="new-password"></label><button class="btn primary full">送出申請</button></form>',async(d,f)=>{if(d.password!==d.confirmPassword)throw new Error('兩次密碼不同');const {confirmPassword,...rest}=d;const r=await post({...rest,action:'hostApply'});f.reset();disableForm(f);return r;});}
+$('loginOpen').onclick=()=>token?(hide('publicPanel'),show('dashboard'),loadDash()):openLogin();$('applyOpen').onclick=openApply;
+$('backHome').onclick=()=>{hide('dashboard');show('publicPanel');loadEvents();};
+async function logout(){try{if(token)await api({action:'logout'});}catch(e){}token='';dash=null;participantEvent='';hide('dashboard');show('publicPanel');hide('participantsPanel');$('participants').innerHTML='';$('managedEvents').innerHTML='';$('hosts').innerHTML='';$('members').innerHTML='';$('venues').innerHTML='';$('profileForm').reset();loadEvents();}
+$('logout').onclick=logout;
+function dashNote(msg,error=false){note('dashMessage',msg,error);}
+async function loadDash(strict=false){try{const r=await api({action:'dashboard'});dash=r;const a=r.actor;
+ $('dashTitle').textContent=a.role==='admin'?'管理員專區':'團主專區';$('dashIdentity').textContent=a.name+(a.teamName?' ｜ '+a.teamName:'');
+ $('hostTab').classList.toggle('hidden',a.role!=='admin');$('profileTab').classList.toggle('hidden',a.role!=='host');
+ $('profileForm').elements.name.value=a.name||'';$('profileForm').elements.teamName.value=a.teamName||'';
+ renderManaged();renderVenues();renderMembers();renderHosts();return r;
+ }catch(err){if(strict)throw err;dashNote(err.message,true);if(/重新登入|逾時|權限已變更/.test(err.message)){token='';dash=null;hide('dashboard');show('publicPanel');alert(err.message);}}}
+$('dashRefresh').onclick=async()=>{await loadDash();if(participantEvent)await viewParticipants(participantEvent);};
+function switchTab(tab){dashboardTab=tab;['manage','venues','members','hosts','profile'].forEach(t=>$('panel-'+t).classList.toggle('hidden',t!==tab));document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('primary',b.dataset.tab===tab);b.classList.toggle('secondary',b.dataset.tab!==tab);});}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab);});
+function renderManaged(){if(!dash)return;const mode=$('manageFilter').value;
+ const list=dash.events.filter(e=>{const h=['hidden','deleted'].includes(e.status);return mode==='all'||mode==='hidden'&&h||mode==='history'&&e.past&&!h||mode==='active'&&!e.past&&!h;});
+ $('managedEvents').innerHTML=list.map(e=>'<div class="admin-event"><div class="admin-event-head"><strong>'+esc(e.title)+'｜'+esc(e.date)+' '+esc(e.startTime)+'</strong><span class="tag '+(e.registrationClosed?'closed':'')+'">'+esc(statusText(e))+'</span></div><p>團主 '+esc(e.hostName)+'｜'+esc(e.venue)+' '+esc(e.address)+'<br>正取 '+e.confirmed+'/'+e.capacity+'｜候補 '+e.waitlist+'｜需租借球拍 '+e.paddleCount+' 人</p><div class="card-actions">'+button('報名名單','view',e.eventId,'primary small')+button('編輯場次','editEvent',e.eventId,'secondary small')+button('複製場次','copyEvent',e.eventId,'secondary small')+button(e.status==='open'?'停止報名':'重新開放','toggle',e.eventId,'secondary small')+(!['hidden','deleted','cancelled'].includes(e.status)?button('取消活動','cancelEvent',e.eventId,'secondary small'):'')+(!['hidden','deleted'].includes(e.status)?button('隱藏場次','hideEvent',e.eventId,'secondary small'):'')+button('永久刪除場次','deleteEvent',e.eventId,'danger small')+'</div></div>').join('')||'<p class="empty">目前沒有符合的場次。</p>';
+}
+$('manageFilter').onchange=renderManaged;
+function memberChoice(members,forNew=true){return '<label>固定團友加入方式<select name="memberMode" class="member-mode"><option value="none">不加入固定團友</option><option value="selected">手動勾選固定團友</option><option value="all">自動加入全部固定團友</option></select></label><div class="checklist hidden">'+(members.length?members.map(m=>'<label class="choice"><input type="checkbox" name="memberIds" value="'+esc(m.memberId)+'">'+esc(m.name)+'（'+esc(m.level)+'）</label>').join(''):'<p class="muted">尚未建立固定團友名單。</p>')+'</div><p class="muted">代報固定團友預設不公開姓名，取得本人同意後，可於報名名單中開啟。</p>';}
+function bindMembers(){const x=$('modalBody').querySelector('.member-mode');if(x)x.onchange=()=>x.closest('form').querySelector('.checklist').classList.toggle('hidden',x.value!=='selected');}
+function codesText(added){return added?.length?'\n請私下轉告各球友取消碼：\n'+added.map(a=>a.name+'：'+a.cancelCode+'（'+(a.status==='confirmed'?'正取':'候補 '+a.queueNo)+'）').join('\n'):'';}
+function inputField(label,name,value='',extra=''){return '<label>'+label+'<input name="'+name+'" value="'+esc(value)+'" '+extra+'></label>';}
+function openEvent(id='',copy=false){const e=id?eventById(id,true):{},newEvent=!id||copy,venues=dash.venues,def=venues.find(v=>yes(v.isDefault));let uploaded=e.imageUrl||'';
+ const admin=dash.actor.role==='admin';const title=copy?'複製場次（只複製設定）':id?'編輯場次':'新增場次';
+ modal(title,'<form><div class="form-grid">'+inputField('活動名稱','title',e.title||'歡樂打球','required maxlength="80"')+inputField('日期','date',copy?'':e.date||'','required type="date"')+inputField('開始時間','startTime',e.startTime||'20:00','required type="time"')+inputField('結束時間','endTime',e.endTime||'22:00','required type="time"')+
+ (admin?inputField('開團團主名稱','hostName',e.hostName||'管理員','maxlength="40"')+inputField('團名（選填）','teamName',e.teamName||'','maxlength="80"'):'')+
+ '<label class="span2">選擇常用地址<select id="savedVenue"><option value="">自行輸入</option>'+venues.map(v=>opt(v.venueId,v.venue+'｜'+v.address,'')).join('')+'</select></label>'+inputField('場地名稱','venue',e.venue||def?.venue||'','required maxlength="80"')+inputField('詳細地址','address',e.address||def?.address||'','maxlength="200"')+
+ inputField('正取人數上限','capacity',e.capacity||8,'type="number" min="1" max="300" required')+inputField('候補上限（留空不限）','waitLimit',e.waitLimit??'','type="number" min="0" max="300"')+
+ inputField('每人活動費用（元）','fee',e.fee??80,'type="number" min="0" max="100000" required')+inputField('開始前幾小時截止報名／取消','cutoffHours',e.cutoffHours??4,'type="number" min="0" max="168" required')+
+ '<label class="span2">活動說明<textarea name="description" rows="4" maxlength="3000">'+esc(e.description||'')+'</textarea></label><label class="span2">上傳活動 DM（JPG／PNG／WEBP，最大 5MB）<input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp"></label><div class="span2"><img class="dm '+(imageURL(uploaded)?'':'hidden')+'" id="dmPreview" src="'+esc(imageURL(uploaded))+'" alt="活動 DM 預覽"><button type="button" id="removeImage" class="btn secondary small">移除活動圖片</button></div></div>'+
+ (newEvent?memberChoice(dash.members):'')+'<button class="btn primary full">'+(newEvent?'建立場次':'儲存修改')+'</button></form>',async(d,f)=>{
+  const file=$('imageFile').files[0];if(file){if(file.size>5*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('請選擇 5MB 以下 JPG、PNG 或 WEBP');result('圖片上傳中…');
+  const raw=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result.split(',')[1]);fr.onerror=()=>reject(new Error('圖片讀取失敗'));fr.readAsDataURL(file);});
+  const image=await api({action:'uploadImage',base64:raw,mimeType:file.type,fileName:file.name});uploaded=image.imageUrl;$('imageFile').value='';}
+  result('儲存場次中…');const r=await api({...d,action:'eventSave',eventId:newEvent?'':id,imageUrl:uploaded,memberIds:JSON.stringify(new FormData(f).getAll('memberIds'))});disableForm(f);await loadEvents();await loadDash();return r.message+codesText(r.added);
+ });
+ $('savedVenue').onchange=()=>{const v=venues.find(v=>v.venueId===$('savedVenue').value);if(v){const f=$('modalBody').querySelector('form');f.elements.venue.value=v.venue;f.elements.address.value=v.address;}};
+ $('removeImage').onclick=()=>{uploaded='';$('imageFile').value='';hide('dmPreview');$('dmPreview').removeAttribute('src');};
+ $('imageFile').onchange=()=>{const file=$('imageFile').files[0];if(!file)return;if(file.size>5*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type)){result('圖片格式或大小不符合規定',true);$('imageFile').value='';return;}const fr=new FileReader();fr.onload=()=>{$('dmPreview').src=fr.result;show('dmPreview');};fr.readAsDataURL(file);};bindMembers();
+}
+$('addEvent').onclick=()=>openEvent();
+async function changeEvent(id,status){const e=eventById(id,true);if(!confirm('確定將「'+e.title+'」'+(status==='open'?'重新開放？（仍受截止時間限制）':status==='hidden'?'隱藏？報名資料會保留。':'停止報名？') ))return;const r=await api({action:'eventState',eventId:id,status});dashNote(r.message);await loadDash();await loadEvents();}
+function cancelEvent(id){const e=eventById(id,true);modal('取消整場活動','<p>「'+esc(e.title)+'」將標示為取消，並停止報名及取消操作，名單保留供團主查閱。</p><form><label>取消公告<textarea name="announcement" required maxlength="300"></textarea></label><button class="btn danger full">確認取消活動</button></form>',async(d,f)=>{const r=await api({...d,action:'eventState',eventId:id,status:'cancelled'});disableForm(f);await loadDash();await loadEvents();return r;});}
+function permanent(id){const e=eventById(id,true);modal('永久刪除場次','<p class="announce">「'+esc(e.title)+'」及該場所有報名資料將永久刪除，無法在網站復原。若只是不要顯示，請使用隱藏場次。</p><form><label>輸入「永久刪除」確認<input name="confirmation" required pattern="永久刪除" autocomplete="off"></label><button class="btn danger full">永久刪除場次及報名</button></form>',async(d,f)=>{if(!confirm('最後確認：永久刪除此場次及其所有報名資料？'))return '未刪除';const r=await api({...d,action:'eventDelete',eventId:id});disableForm(f);if(participantEvent===id){participantEvent='';hide('participantsPanel');}await loadDash();await loadEvents();return r;});}
+async function viewParticipants(id,scroll=false){const e=eventById(id,true);participantEvent=id;show('participantsPanel');$('participantsTitle').textContent=e.title+'｜報名名單';$('participantActions').innerHTML=button('＋ 代為報名','managerRegister',id,'primary')+button('加入固定團友','batch',id)+button('清空本場名單','clear',id,'danger');$('participants').innerHTML='<p class="muted">載入中…</p>';
+ try{const r=await api({action:'participants',eventId:id});if(participantEvent!==id)return;const list=r.data||[];const c=list.filter(r=>r.status==='confirmed'),w=list.filter(r=>r.status==='waitlist');const rental=c.filter(r=>r.paddleRental===PADDLES[1]).length;
+ function table(rs,heading){return '<h4>'+heading+'（'+rs.length+' 人）</h4>'+(rs.length?'<div class="table-wrap"><table><thead><tr><th>姓名</th><th>程度</th><th>球拍</th><th>操作</th></tr></thead><tbody>'+rs.map(r=>'<tr><td>'+esc(r.status==='waitlist'?r.queueNo+'. ':'')+esc(r.name)+'<br><span class="muted">'+(yes(r.publicName)?'已公開':'不公開')+'</span></td><td>'+esc(r.level||'未填寫')+'</td><td>'+esc(r.paddleRental||'未填寫')+'</td><td><div class="card-actions">'+button('刪除報名','deleteReg',r.registrationId,'danger small')+button(yes(r.publicName)?'隱藏姓名':'公開姓名','publicName',r.registrationId,'secondary small','data-public="'+(!yes(r.publicName))+'"')+button('重設取消碼','resetCode',r.registrationId,'secondary small')+(r.status==='confirmed'&&w.length?button('與候補互換','swap',r.registrationId,'secondary small'):'')+'</div></td></tr>').join('')+'</tbody></table></div>':'<p class="muted">暫無名單</p>');}
+ $('participants').innerHTML='<p>正取 '+c.length+'/'+e.capacity+' 人｜候補 '+w.length+' 人｜正取需租借球拍 '+rental+' 人</p>'+table(c,'正取')+table(w,'候補');if(scroll)$('participantsPanel').scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(err){$('participants').textContent=err.message;}}
+ $('closeParticipants').onclick=()=>{participantEvent='';hide('participantsPanel');};
+ function batch(id){const e=eventById(id,true);if(e.ownerId!==dash.actor.id&&dash.actor.role==='admin'){modal('加入固定團友','<p>此場次屬於其他團主。你仍可代為報名，該團主登入後可使用自己的固定團友名單。</p>');return;}
+ modal('加入固定團友','<p class="muted">已報名的姓名會自動略過。</p><form>'+memberChoice(dash.members)+'<button class="btn primary full">加入名單</button></form>',async(d,f)=>{if(d.memberMode==='none')throw new Error('請先選擇加入方式');const r=await api({...d,action:'batchRegister',eventId:id,memberIds:JSON.stringify(new FormData(f).getAll('memberIds'))});disableForm(f);await loadDash();await viewParticipants(id);await loadEvents();return r.message+codesText(r.added);});bindMembers();}
+ function clearRegs(id){modal('清空整場報名','<p class="announce">將永久刪除本場所有正取、候補及舊取消紀錄，場次本身保留。</p><form><label>輸入「清空名單」<input name="confirmation" required pattern="清空名單"></label><button class="btn danger full">確認清空</button></form>',async(d,f)=>{if(!confirm('確認清空本場全部名單？'))return '未清空';const r=await api({...d,action:'clearRegistrations',eventId:id});disableForm(f);await loadDash();await viewParticipants(id);await loadEvents();return r;});}
+ function renderVenues(){if(!dash)return;$('venues').innerHTML=dash.venues.map(v=>'<div class="admin-event"><strong>'+esc(v.venue)+(yes(v.isDefault)?'（預設）':'')+'</strong><p>'+esc(v.address)+'</p><div class="card-actions">'+button('編輯','editVenue',v.venueId,'secondary small')+button('刪除','deleteVenue',v.venueId,'danger small')+'</div></div>').join('')||'<p class="empty">尚未儲存常用地址。</p>';}
+ function openVenue(id=''){const v=dash.venues.find(v=>v.venueId===id)||{};modal(id?'編輯地址':'新增常用地址','<form>'+inputField('場地名稱','venue',v.venue,'required maxlength="80"')+inputField('詳細地址','address',v.address,'required maxlength="200"')+'<label class="choice"><input type="checkbox" name="isDefault" value="true" '+(yes(v.isDefault)?'checked':'')+'>設為預設場地</label><button class="btn primary full">儲存地址</button></form>',async(d,f)=>{const r=await api({...d,action:'venueSave',venueId:id});disableForm(f);await loadDash();return r;});}
+ $('addVenue').onclick=()=>openVenue();
+ function renderMembers(){if(!dash)return;const q=$('memberSearch').value.trim().toLowerCase();$('members').innerHTML=dash.members.filter(m=>m.name.toLowerCase().includes(q)).map(m=>'<div class="admin-event"><strong>'+esc(m.name)+'</strong><p>'+esc(m.level)+'｜'+esc(m.paddleRental)+'</p><div class="card-actions">'+button('編輯','editMember',m.memberId,'secondary small')+button('刪除','deleteMember',m.memberId,'danger small')+'</div></div>').join('')||'<p class="empty">沒有符合的固定團友。</p>';}
+ function openMember(id=''){const m=dash.members.find(m=>m.memberId===id)||{};modal(id?'編輯團友':'新增固定團友','<form>'+inputField('姓名／暱稱','name',m.name,'required maxlength="40"')+'<label>球技程度<select name="level">'+options(LEVELS,m.level)+'</select></label><label>球拍需求<select name="paddleRental">'+options(PADDLES,m.paddleRental)+'</select></label><button class="btn primary full">儲存團友</button></form>',async(d,f)=>{const r=await api({...d,action:'memberSave',memberId:id});disableForm(f);await loadDash();return r;});}
+ $('addMember').onclick=()=>openMember();$('memberSearch').oninput=renderMembers;
+ function renderHosts(){if(!dash)return;const labels={pending:'待審核',approved:'已開通',rejected:'未通過',disabled:'已停用'};
+ $('hosts').innerHTML=dash.hosts.map(h=>'<div class="admin-event"><div class="admin-event-head"><strong>'+esc(h.name)+'｜'+esc(h.teamName)+'</strong><span class="tag '+esc(h.status)+'">'+esc(labels[h.status]||h.status)+'</span></div><p>帳號：'+esc(h.username)+'</p><div class="card-actions">'+(h.status!=='approved'?button('核准開通','approve',h.hostId,'primary small'):'')+(h.status==='pending'?button('不通過','reject',h.hostId,'danger small'):'')+(h.status==='approved'?button('停用帳號','disable',h.hostId,'danger small'):'')+button('重設團主密碼','resetHost',h.hostId,'secondary small')+'</div></div>').join('')||'<p class="empty">目前沒有團主申請。</p>';}
+ function resetHost(id){modal('重設團主密碼','<p class="muted">請私下轉告團主新密碼，並提醒團主自行登入更改。</p><form><label>新密碼（至少 12 字元）<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><button class="btn primary full">重設密碼</button></form>',async(d,f)=>{const r=await api({...d,action:'hostReset',hostId:id});f.reset();disableForm(f);await loadDash();return r;});}
+ $('profileForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;try{const r=await api({...dataForm(e.target),action:'profile'});e.target.elements.currentPassword.value='';e.target.elements.password.value='';if(r.relogin){alert(r.message);logout();}else{dashNote(r.message);await loadDash();await loadEvents();}}catch(err){dashNote(err.message,true);}finally{btn.disabled=false;}};
+ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const id=b.dataset.id,act=b.dataset.act;b.disabled=true;
+ try{
+ switch(act){
+ case 'share':await share(id);break;case 'register':openRegister(id);break;case 'cancel':openCancel(id);break;
+ case 'managerRegister':openRegister(id,true);break;case 'view':await viewParticipants(id,true);break;
+ case 'editEvent':openEvent(id);break;case 'copyEvent':openEvent(id,true);break;
+ case 'toggle':await changeEvent(id,eventById(id,true).status==='open'?'closed':'open');break;case 'hideEvent':await changeEvent(id,'hidden');break;
+ case 'cancelEvent':cancelEvent(id);break;case 'deleteEvent':permanent(id);break;
+ case 'batch':batch(id);break;case 'clear':clearRegs(id);break;
+ case 'editVenue':openVenue(id);break;case 'editMember':openMember(id);break;
+ case 'deleteVenue':case 'deleteMember':if(confirm('確定刪除？不影響已建立的活動及報名。')){const r=await api({action:act==='deleteVenue'?'venueDelete':'memberDelete',[act==='deleteVenue'?'venueId':'memberId']:id});dashNote(r.message);await loadDash();}break;
+ case 'approve':case 'reject':case 'disable':if(confirm('確定變更此團主帳號狀態？')){const r=await api({action:'hostStatus',hostId:id,status:{approve:'approved',reject:'rejected',disable:'disabled'}[act]});dashNote(r.message);await loadDash();}break;
+ case 'resetHost':resetHost(id);break;
+ case 'deleteReg':case 'publicName':case 'swap':case 'resetCode':{
+ const ask={deleteReg:'確定永久刪除此筆報名？候補將依序遞補。',publicName:b.dataset.public==='true'?'確認已取得球友同意公開姓名？':'確定隱藏姓名？',swap:'確認與候補第一位互換？原正取將排在候補最後。',resetCode:'確定重設取消碼？舊取消碼將失效。'}[act];if(!confirm(ask))break;
+ const r=await api({action:{deleteReg:'deleteRegistration',publicName:'publicName',swap:'swapRegistration',resetCode:'resetCancelCode'}[act],registrationId:id,publicName:b.dataset.public||''});dashNote(r.message);if(r.cancelCode)alert(r.message+'：'+r.cancelCode);await loadDash();await viewParticipants(participantEvent);await loadEvents();break;}
+ }
+ }catch(err){alert(err.message);}finally{if(b.isConnected)b.disabled=false;}});
+ loadEvents();
