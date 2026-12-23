@@ -26,7 +26,7 @@
 <section id="dashboard" class="hidden" aria-live="polite">
 <div class="dash-head"><div><h2 id="dashTitle">管理專區</h2><p id="dashIdentity" class="muted"></p></div><div class="card-actions"><button class="btn secondary" id="dashRefresh">更新資料</button><button class="btn secondary" id="backHome">返回首頁</button><button class="btn danger" id="logout">登出</button></div></div>
 <div id="dashMessage" role="status" class="notice hidden"></div>
-<nav id="tabs" class="tabs"><button class="btn primary" data-tab="manage">場次管理</button><button class="btn secondary" data-tab="venues">常用地址</button><button class="btn secondary" data-tab="members">固定團友</button><button class="btn secondary hidden" id="hostTab" data-tab="hosts">團主審核</button><button class="btn secondary hidden" id="profileTab" data-tab="profile">個人設定</button></nav>
+<nav id="tabs" class="tabs"><button class="btn primary" data-tab="manage">場次管理</button><button class="btn secondary" data-tab="venues">常用地址</button><button class="btn secondary" data-tab="members">固定團友</button><button class="btn secondary hidden" id="hostTab" data-tab="hosts">團主管理</button><button class="btn secondary hidden" id="profileTab" data-tab="profile">個人設定</button></nav>
 <section id="panel-manage" class="panel">
 <div class="section-head"><h3>我的場次／場次管理</h3><button id="addEvent" class="btn primary">＋ 新增場次</button></div>
 <label>顯示場次<select id="manageFilter"><option value="active">近期場次</option><option value="all">全部（含隱藏及歷史）</option><option value="history">歷史場次</option><option value="hidden">隱藏場次</option></select></label>
@@ -35,10 +35,10 @@
 </section>
 <section id="panel-venues" class="panel hidden"><div class="section-head"><h3>常用地址</h3><button id="addVenue" class="btn primary">＋ 新增地址</button></div><div id="venues"></div></section>
 <section id="panel-members" class="panel hidden"><div class="section-head"><h3>固定團友</h3><button id="addMember" class="btn primary">＋ 新增團友</button></div><label>搜尋姓名<input id="memberSearch" placeholder="輸入姓名或暱稱"></label><div id="members"></div></section>
-<section id="panel-hosts" class="panel hidden"><h3>團主申請及帳號管理</h3><p class="muted">核准後才能開團；停用或重設密碼會使舊登入失效。</p><div id="hosts"></div></section>
+<section id="panel-hosts" class="panel hidden"><h3>團主管理</h3><p class="muted">核准後才能開團；停用或重設密碼會使舊登入失效。永久刪除帳號將保留原團隊資料，由管理員接管。</p><div id="hosts"></div></section>
 <section id="panel-profile" class="panel hidden"><h3>個人設定</h3><form id="profileForm"><div class="form-grid"><label><span id="profileNameLabel">團主名稱</span><input name="name" required maxlength="40"></label><label><span id="profileTeamLabel">團名</span><input name="teamName" required maxlength="80"></label><label>目前密碼（更改密碼時填寫）<input name="currentPassword" type="password" autocomplete="current-password"></label><label>新密碼（不更改請留空）<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label></div><button class="btn primary" type="submit">儲存設定</button></form></section>
 </section>
 <footer>匹克球歡樂打球團 · Have fun & play pickleball</footer></main>
 <dialog id="modal"><div class="dialog-content"><button id="modalClose" class="x" aria-label="關閉">×</button><h2 id="modalTitle"></h2><div id="modalBody"></div><div id="modalResult" class="result" role="status"></div></div></dialog>
-<script src="app.js?v=203" defer></script>
+<script src="app.js?v=204" defer></script>
 </body></html>
