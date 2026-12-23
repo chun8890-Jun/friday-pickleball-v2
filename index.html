@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#14532d"><title>週五歡樂打球團｜線上報名</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero"><div class="hero-inner"><div class="eyebrow">FRIDAY PICKLEBALL CLUB</div><h1>週五歡樂打球團</h1><p>一起揮拍、一起流汗、一起享受打球的快樂！</p><div class="hero-actions"><button id="refreshBtn" class="btn light">↻ 更新場次</button><button id="adminOpen" class="btn outline-light">管理員登入</button></div></div></header>
+<main class="wrap">
+  <section class="intro"><div><h2>近期活動場次</h2><p>選擇想參加的場次，填寫資料即可完成報名。</p></div><span id="updatedAt" class="muted"></span></section>
+  <div id="notice" class="notice hidden"></div>
+  <section id="events" class="event-grid"><div class="loading">正在載入場次…</div></section>
+  <section class="help"><h3>報名小提醒</h3><ul><li>正取額滿後，系統會自動列入候補。</li><li>取消正取報名時，候補第一位會自動遞補。</li><li>報名完成後請保存取消碼，以便自行取消。</li></ul></section>
+  <footer>週五歡樂打球團 · Have fun & play pickleball</footer>
+</main>
+<div id="registerModal" class="modal hidden"><div class="dialog"><button class="x" data-close="registerModal">×</button><h2>活動報名</h2><p id="regEventName" class="muted"></p><form id="registerForm"><input type="hidden" id="regEventId"><label>姓名<input id="regName" required maxlength="40" placeholder="請輸入姓名"></label><label>聯絡電話<input id="regPhone" required maxlength="30" inputmode="tel" placeholder="作為報名辨識及取消使用"></label><label>球技程度<select id="regLevel"><option>初學</option><option>初級</option><option>中級</option><option>進階</option><option>不拘</option></select></label><button class="btn primary full" type="submit">送出報名</button></form><div id="regResult" class="result"></div></div></div>
+<div id="cancelModal" class="modal hidden"><div class="dialog"><button class="x" data-close="cancelModal">×</button><h2>取消報名</h2><form id="cancelForm"><input type="hidden" id="cancelEventId"><label>聯絡電話<input id="cancelPhone" required inputmode="tel"></label><label>報名時取得的六位數取消碼<input id="cancelCode" required inputmode="numeric" maxlength="6"></label><button class="btn danger full" type="submit">確認取消報名</button></form><div id="cancelResult" class="result"></div></div></div>
+<div id="adminModal" class="modal hidden"><div class="dialog wide"><button class="x" data-close="adminModal">×</button><h2>管理員專區</h2><div id="adminLoginBox"><label>管理密碼<input id="adminPin" type="password" autocomplete="current-password"></label><button id="adminLoginBtn" class="btn primary full">登入</button></div><div id="adminPanel" class="hidden"><div class="admin-top"><strong>場次管理</strong><button id="logoutBtn" class="btn small">登出</button></div><h3>新增場次</h3><form id="eventForm" class="form-grid"><label>活動名稱<input id="evTitle" value="週五歡樂打球"></label><label>日期<input id="evDate" type="date" required></label><label>開始時間<input id="evStart" type="time" value="20:00" required></label><label>結束時間<input id="evEnd" type="time" value="22:00" required></label><label>場地<input id="evVenue" placeholder="例如：A場／B場" required></label><label>人數上限<input id="evCapacity" type="number" min="1" value="12" required></label><label>每人費用（元）<input id="evFee" type="number" min="0" value="50"></label><label class="span2">活動說明<textarea id="evDescription" rows="2"></textarea></label><button class="btn primary span2" type="submit">新增場次</button></form><h3>現有場次</h3><div id="adminEvents"></div><div id="adminParticipants"></div></div><div id="adminMessage" class="result"></div></div></div>
+<script src="app.js"></script>
+</body></html>
