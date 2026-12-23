@@ -66,11 +66,84 @@ $("adminLoginBtn").onclick=async()=>{
   }catch(e){$("adminMessage").className="result error";$("adminMessage").textContent=e.message;}finally{b.disabled=false;}
 };
 $("logoutBtn").onclick=()=>{adminToken="";sessionStorage.removeItem("pickle_admin_token");hide("adminPanel");show("adminLoginBox");$("adminParticipants").innerHTML="";};
-$("eventForm").addEventListener("submit",async e=>{
-  e.preventDefault();const b=e.submitter;b.disabled=true;
-  try{const r=await post({action:"adminAddEvent",token:adminToken,title:$("evTitle").value,date:$("evDate").value,startTime:$("evStart").value,endTime:$("evEnd").value,venue:$("evVenue").value,capacity:$("evCapacity").value,fee:$("evFee").value,description:$("evDescription").value,imageUrl:$("evImageUrl").value});
-    if(!r.ok)throw new Error(r.error);$("adminMessage").className="result success";$("adminMessage").textContent=r.message;$("eventForm").reset();$("evTitle").value="週五歡樂打球";$("evStart").value="20:00";$("evEnd").value="22:00";$("evCapacity").value=12;$("evFee").value=50;loadEvents();loadAdminEvents();
-  }catch(err){$("adminMessage").className="result error";$("adminMessage").textContent=err.message;}finally{b.disabled=false;}
+$("eventForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const b = e.submitter;
+  b.disabled = true;
+
+  try {
+    let imageUrl = $("evImageUrl").value.trim();
+    const file = $("evImageFile")?.files[0];
+
+    if (file) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        throw new Error("請選擇 JPG、PNG 或 WEBP 圖片");
+      }
+
+      if (file.size > 5 * 1024 * 1024) {
+        throw new Error("圖片不可超過 5MB");
+      }
+
+      $("adminMessage").textContent = "圖片上傳中，請稍候…";
+
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.onerror = () => reject(new Error("圖片讀取失敗"));
+        reader.readAsDataURL(file);
+      });
+
+      const upload = await post({
+        action: "adminUploadImage",
+        token: adminToken,
+        fileName: file.name,
+        mimeType: file.type,
+        base64: base64
+      });
+
+      if (!upload.ok || !upload.imageUrl) {
+        throw new Error(upload.error || "圖片上傳失敗");
+      }
+
+      imageUrl = upload.imageUrl;
+    }
+
+    $("adminMessage").textContent = "新增場次中…";
+
+    const r = await post({
+      action: "adminAddEvent",
+      token: adminToken,
+      title: $("evTitle").value,
+      date: $("evDate").value,
+      startTime: $("evStart").value,
+      endTime: $("evEnd").value,
+      venue: $("evVenue").value,
+      capacity: $("evCapacity").value,
+      fee: $("evFee").value,
+      description: $("evDescription").value,
+      imageUrl: imageUrl
+    });
+
+    if (!r.ok) throw new Error(r.error);
+
+    $("adminMessage").className = "result success";
+    $("adminMessage").textContent = r.message;
+    $("eventForm").reset();
+    $("evTitle").value = "週五歡樂打球";
+    $("evStart").value = "20:00";
+    $("evEnd").value = "22:00";
+    $("evCapacity").value = 12;
+    $("evFee").value = 50;
+
+    loadEvents();
+    loadAdminEvents();
+
+  } catch (err) {
+    $("adminMessage").className = "result error";
+    $("adminMessage").textContent = err.message;
+  } finally {
+    b.disabled = false;
+  }
 });
 async function loadAdminEvents(){
   try{const r=await jsonp({action:"getEvents"});if(!r.ok)throw new Error(r.error);
