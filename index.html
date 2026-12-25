@@ -20,6 +20,10 @@
 .announcement-picture{display:block;max-width:100%;max-height:420px;width:auto;height:auto;object-fit:contain;border-radius:9px;margin:10px auto}
 .announcement-image-link{display:block;text-align:center;font-size:13px}.announcement-admin-post .announcement-content{padding:6px 0}.announcement-admin-post .announcement-picture{max-height:200px}.announcement-empty{padding:10px 0}.announcement-board #moreAnnouncements{margin-top:10px}
 @media(max-width:700px){.announcement-board{padding:16px;margin-bottom:21px}.announcement-picture{max-height:360px}.announcement-post summary{font-size:15px}}
+/* 球場複選：大面積標籤方便手機操作。 */
+.court-picker{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px;margin:0}.court-picker legend{padding:0 7px;font-weight:700;color:var(--green)}
+.court-options{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px}.court-options .court-option{display:inline-flex;flex-direction:row;align-items:center;gap:8px;background:#f0f7f3;border:1px solid #d4e3d8;border-radius:8px;padding:10px 12px;margin:0;min-height:44px;max-width:100%;cursor:pointer}.court-option input[type=checkbox]{width:19px;height:19px;min-width:19px;padding:0;flex-shrink:0;margin:0;accent-color:#166534}.court-option span{overflow-wrap:anywhere}
+.court-picker .muted{font-size:13px;margin:6px 0 0}.court-display{font-weight:700;color:#166534;overflow-wrap:anywhere;margin:3px 0 7px}
 </style>
 </head>
 <body>
@@ -37,7 +41,7 @@
 </section>
 <div class="intro"><div><h2>活動場次</h2><p>選擇場次即可報名，額滿自動候補。</p></div><span id="updatedAt" class="muted"></span></div>
 <div id="notice" class="notice hidden" role="status"></div>
-<div class="filters"><label>搜尋場次<input id="search" placeholder="活動、場地、團主、團名"></label><label>日期<input id="filterDate" type="date"></label><label>團主<select id="filterHost"><option value="">所有團主</option></select></label><label>顯示<select id="filterStatus"><option value="upcoming">近期活動</option><option value="available">報名開放中</option><option value="history">已結束活動</option><option value="all">所有活動</option></select></label></div>
+<div class="filters"><label>搜尋場次<input id="search" placeholder="活動、場地、球場、團主、團名"></label><label>日期<input id="filterDate" type="date"></label><label>團主<select id="filterHost"><option value="">所有團主</option></select></label><label>顯示<select id="filterStatus"><option value="upcoming">近期活動</option><option value="available">報名開放中</option><option value="history">已結束活動</option><option value="all">所有活動</option></select></label></div>
 <button id="showAll" class="btn secondary hidden">← 返回所有場次</button>
 <section id="events" class="event-grid" aria-live="polite"><div class="loading">正在載入場次…</div></section>
 <section class="help"><h3>報名小提醒</h3><ul><li>正取額滿後依序候補，正取取消時自動遞補。</li><li>活動預設開始前 4 小時停止報名與取消，實際截止時間以該場公告為準。</li><li>請保存自行設定的四位數取消碼；不需要留下電話。</li><li>新報名的姓名／暱稱會公開顯示在活動名單，請勿填寫電話或其他私密資訊。</li></ul></section>
@@ -60,5 +64,5 @@
 </section>
 <footer>匹克球歡樂打球團 · Have fun & play pickleball</footer></main>
 <dialog id="modal"><div class="dialog-content"><button id="modalClose" class="x" aria-label="關閉">×</button><h2 id="modalTitle"></h2><div id="modalBody"></div><div id="modalResult" class="result" role="status"></div></div></dialog>
-<script src="app.js?v=205" defer></script>
+<script src="app.js?v=206" defer></script>
 </body></html>
