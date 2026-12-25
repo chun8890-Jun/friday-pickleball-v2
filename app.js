@@ -1,7 +1,7 @@
 'use strict';
 // 2.0 測試版原有部署網址，請勿改成 1.0 的 API。
 const API_URL='https://script.google.com/macros/s/AKfycbxjoRLAqO3kr94Pur2eODe9_ajRgDgWsSad0zV65-B1AqmPPZw1IeTP1QAFTQOTdBqa/exec';
-const VERSION='2.0.4';
+const VERSION='2.0.5';
 const LEVELS=['沒有打過','初學者程度','能來回擊球程度'];
 const PADDLES=['自備球拍','沒有球拍，需租借公用球拍'];
 const $=id=>document.getElementById(id);
@@ -76,18 +76,18 @@ function openLogin(){modal('團主／管理員登入','<form><label>登入身分
  });$('loginRole').onchange=()=>{const admin=$('loginRole').value==='admin';$('usernameLabel').classList.toggle('hidden',admin);$('usernameLabel').querySelector('input').required=!admin;};}
 function openApply(){modal('申請團主','<p class="muted">申請後需由管理員核准，才可登入開團。</p><form><label>團主名稱<input name="name" required maxlength="40"></label><label>團名<input name="teamName" required maxlength="80"></label><label>帳號（英文、數字、底線）<input name="username" required pattern="[A-Za-z0-9_.-]{4,40}" autocomplete="username"></label><label>自訂密碼（至少 12 字元，包含英文及數字）<input name="password" required minlength="12" maxlength="128" type="password" autocomplete="new-password"></label><label>再次確認密碼<input name="confirmPassword" required type="password" autocomplete="new-password"></label><button class="btn primary full">送出申請</button></form>',async(d,f)=>{if(d.password!==d.confirmPassword)throw new Error('兩次密碼不同');const {confirmPassword,...rest}=d;const r=await post({...rest,action:'hostApply'});f.reset();disableForm(f);return r;});}
 $('loginOpen').onclick=()=>token?(hide('publicPanel'),show('dashboard'),loadDash()):openLogin();$('applyOpen').onclick=openApply;
-$('backHome').onclick=()=>{hide('dashboard');show('publicPanel');loadEvents();};
-async function logout(){try{if(token)await api({action:'logout'});}catch(e){}token='';dash=null;participantEvent='';hide('dashboard');show('publicPanel');hide('participantsPanel');$('participants').innerHTML='';$('managedEvents').innerHTML='';$('hosts').innerHTML='';$('members').innerHTML='';$('venues').innerHTML='';$('profileForm').reset();loadEvents();}
+$('backHome').onclick=()=>{hide('dashboard');show('publicPanel');loadEvents();loadAnnouncements();};
+async function logout(){try{if(token)await api({action:'logout'});}catch(e){}token='';dash=null;participantEvent='';hide('dashboard');show('publicPanel');hide('participantsPanel');$('participants').innerHTML='';$('managedEvents').innerHTML='';$('hosts').innerHTML='';$('members').innerHTML='';$('venues').innerHTML='';$('profileForm').reset();managedAnnouncements=[];managedAnnouncementEpoch++;$('managedAnnouncements').innerHTML='';hide('announcementTab');loadEvents();loadAnnouncements();}
 $('logout').onclick=logout;
 function dashNote(msg,error=false){note('dashMessage',msg,error);}
 async function loadDash(strict=false){try{const r=await api({action:'dashboard'});dash=r;const a=r.actor;
  $('dashTitle').textContent=a.role==='admin'?'管理員專區':'團主專區';$('dashIdentity').textContent=a.name+(a.teamName?' ｜ '+a.teamName:'');
- $('hostTab').classList.toggle('hidden',a.role!=='admin');show('profileTab');
+ $('hostTab').classList.toggle('hidden',a.role!=='admin');$('announcementTab').classList.toggle('hidden',a.role!=='admin');if(a.role!=='admin'&&dashboardTab==='announcements')switchTab('manage');show('profileTab');
  const admin=a.role==='admin',pf=$('profileForm');$('profileNameLabel').textContent=admin?'管理員顯示名稱':'團主名稱';$('profileTeamLabel').textContent=admin?'團名（選填）':'團名';pf.elements.name.value=a.name||'';pf.elements.teamName.value=a.teamName||'';pf.elements.teamName.required=!admin;['currentPassword','password'].forEach(n=>{pf.elements[n].disabled=admin;pf.elements[n].closest('label').classList.toggle('hidden',admin);});
  renderManaged();renderVenues();renderMembers();renderHosts();return r;
  }catch(err){if(strict)throw err;dashNote(err.message,true);if(/重新登入|逾時|權限已變更/.test(err.message)){token='';dash=null;hide('dashboard');show('publicPanel');alert(err.message);}}}
-$('dashRefresh').onclick=async()=>{await loadDash();if(participantEvent)await viewParticipants(participantEvent);};
-function switchTab(tab){dashboardTab=tab;['manage','venues','members','hosts','profile'].forEach(t=>$('panel-'+t).classList.toggle('hidden',t!==tab));document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('primary',b.dataset.tab===tab);b.classList.toggle('secondary',b.dataset.tab!==tab);});}
+$('dashRefresh').onclick=async()=>{await loadDash();if(participantEvent)await viewParticipants(participantEvent);if(dashboardTab==='announcements')await loadManagedAnnouncements();};
+function switchTab(tab){if(tab==='announcements'&&dash?.actor?.role!=='admin')return;dashboardTab=tab;['manage','venues','members','hosts','profile','announcements'].forEach(t=>$('panel-'+t).classList.toggle('hidden',t!==tab));document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('primary',b.dataset.tab===tab);b.classList.toggle('secondary',b.dataset.tab!==tab);});if(tab==='announcements')loadManagedAnnouncements();}
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab);});
 function archivedGroup(id){return (dash?.archivedGroups||[]).find(g=>g.hostId===id);}
 function renderManaged(){if(!dash)return;const mode=$('manageFilter').value;
@@ -155,6 +155,68 @@ async function viewParticipants(id,scroll=false){const e=eventById(id,true);part
  }
  function resetHost(id){modal('重設團主密碼','<p class="muted">請私下轉告團主新密碼，並提醒團主自行登入更改。</p><form><label>新密碼（至少 12 字元）<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><button class="btn primary full">重設密碼</button></form>',async(d,f)=>{const r=await api({...d,action:'hostReset',hostId:id});f.reset();disableForm(f);await loadDash();return r;});}
  $('profileForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;try{const r=await api({...dataForm(e.target),action:'profile'});e.target.elements.currentPassword.value='';e.target.elements.password.value='';if(r.relogin){alert(r.message);logout();}else{dashNote(r.message);await loadDash();await loadEvents();}}catch(err){dashNote(err.message,true);}finally{btn.disabled=false;}};
+// 全站公告獨立載入，公告服務異常不阻礙原本的報名。
+let announcementList=[],managedAnnouncements=[],announcementEpoch=0,managedAnnouncementEpoch=0;
+let showOlderAnnouncements=false;
+const annDate=v=>v&&!isNaN(+new Date(v))?new Date(v).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'}):'';
+function announcementImage(url){const u=String(url||'');return /^https:\/\/drive\.google\.com\/thumbnail\?id=[A-Za-z0-9_-]+&sz=w1600$/.test(u)?u:'';}
+function announcementContent(p){const img=announcementImage(p.imageUrl);return '<div class="announcement-content">'+(p.body?'<div class="announcement-text">'+esc(p.body)+'</div>':'')+(img?'<a href="'+esc(img)+'" target="_blank" rel="noopener noreferrer" class="announcement-image-link"><img class="announcement-picture" loading="lazy" src="'+esc(img)+'" alt="'+esc(p.title)+' 的公告圖片"><span>點圖片放大</span></a>':'')+'</div>';}
+function renderAnnouncements(){
+ const list=showOlderAnnouncements?announcementList:announcementList.slice(0,3);
+ $('publicAnnouncements').innerHTML=list.map(p=>'<details class="announcement-post"><summary><span class="announcement-summary"><span class="tag">'+esc(p.category)+'</span><strong>'+esc(p.title)+'</strong></span><span class="announcement-meta">'+esc(annDate(p.createdAt))+' · 查看公告</span></summary>'+announcementContent(p)+'</details>').join('')||'<p class="muted announcement-empty">目前沒有新公告。</p>';
+ $('moreAnnouncements').classList.toggle('hidden',announcementList.length<=3);
+ $('moreAnnouncements').textContent=showOlderAnnouncements?'收合較早公告':'查看全部公告（'+announcementList.length+' 則）';
+}
+async function loadAnnouncements(){
+ const epoch=++announcementEpoch;
+ try{const r=await jsonp({action:'getAnnouncements'});if(epoch!==announcementEpoch)return;
+ if(!r.ok||r.version!==VERSION||!Array.isArray(r.data))throw new Error('公告尚未載入');
+ announcementList=r.data;renderAnnouncements();
+ }catch(e){if(epoch!==announcementEpoch)return;$('publicAnnouncements').textContent='公告暫時無法載入，可點選上方「更新公告」重試。';hide('moreAnnouncements');}
+}
+$('refreshAnnouncements').onclick=loadAnnouncements;
+$('moreAnnouncements').onclick=()=>{showOlderAnnouncements=!showOlderAnnouncements;renderAnnouncements();};
+function renderManagedAnnouncements(){
+ if(dash?.actor?.role!=='admin')return;
+ $('managedAnnouncements').innerHTML=managedAnnouncements.map(p=>'<article class="admin-event announcement-admin-post"><div class="admin-event-head"><strong>'+esc(p.title)+'</strong><span class="tag">'+esc(p.category)+'</span></div><p>'+esc(annDate(p.createdAt))+(p.updatedAt!==p.createdAt?'（已編輯）':'')+'</p>'+announcementContent(p)+(p.cleanupPending?'<p class="notice error">舊圖片尚未清理，請再次儲存或刪除重試。</p>':'')+'<div class="card-actions">'+button('編輯公告','editAnnouncement',p.announcementId,'secondary small')+button('刪除公告及圖片','deleteAnnouncement',p.announcementId,'danger small')+'</div></article>').join('')||'<p class="empty">目前沒有公告，請點選新增公告。</p>';
+}
+async function loadManagedAnnouncements(){
+ if(dash?.actor?.role!=='admin')return;
+ const t=token,epoch=++managedAnnouncementEpoch;
+ $('addAnnouncement').disabled=true;$('managedAnnouncements').textContent='正在載入公告…';
+ try{const r=await api({action:'announcementList'});if(t!==token||epoch!==managedAnnouncementEpoch||dash?.actor?.role!=='admin')return;
+ managedAnnouncements=r.data||[];renderManagedAnnouncements();$('addAnnouncement').disabled=false;
+ }catch(e){if(t===token&&epoch===managedAnnouncementEpoch)$('managedAnnouncements').textContent=e.message+'（請點選更新資料重試）';}
+}
+function readAnnouncementFile(file){return new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(String(fr.result));fr.onerror=()=>reject(new Error('無法讀取圖片'));fr.readAsDataURL(file);});}
+function validAnnouncementFile(file){return file&&file.size>0&&file.size<=5*1024*1024&&['image/jpeg','image/png','image/webp'].includes(file.type);}
+function openAnnouncement(id=''){
+ if(dash?.actor?.role!=='admin')return;
+ const p=id?managedAnnouncements.find(x=>x.announcementId===id):{};if(!p)return;
+ let remove=false;
+ modal(id?'編輯公告':'新增公告','<form>'+inputField('公告標題','title',p.title||'','required maxlength="100" placeholder="例如：報名及打球注意事項"')+'<label>公告分類<select name="category">'+options(['一般公告','報名注意事項'],p.category||'一般公告')+'</select></label><label>公告內容（可分行）<textarea name="body" rows="7" maxlength="3000" placeholder="輸入公告內容，也可只放圖片">'+esc(p.body||'')+'</textarea></label><label>上傳公告圖片（選填，一張，最大 5MB）<input id="announcementFile" type="file" accept="image/jpeg,image/png,image/webp"></label><div id="annPreviewArea" class="'+(announcementImage(p.imageUrl)?'':'hidden')+'"><img class="announcement-picture" id="announcementPreview" '+(announcementImage(p.imageUrl)?'src="'+esc(p.imageUrl)+'"':'')+' alt="公告圖片預覽"><button type="button" id="removeAnnouncementImage" class="btn secondary small">移除圖片</button></div><p class="muted">公告和圖片皆為公開資訊，請勿上傳個資。編輯時移除或更換圖片，舊圖會一併清理。</p><button class="btn primary full" type="submit">'+(id?'儲存公告':'發布公告')+'</button></form>',async(d,f)=>{
+  const file=$('announcementFile').files[0];let payload={...d,action:'announcementSave',announcementId:id,revision:p.revision||'',imageAction:file?'replace':remove?'remove':'keep'};
+  if(file){if(!validAnnouncementFile(file))throw new Error('請選擇 5MB 以下 JPG、PNG 或 WEBP 圖片');result('圖片上傳及儲存中…');payload.base64=(await readAnnouncementFile(file)).split(',')[1];payload.mimeType=file.type;}
+  if(!d.body.trim()&&!file&&(remove||!p.imageUrl))throw new Error('請輸入公告內容或上傳圖片');
+  const r=await api(payload);disableForm(f);await Promise.all([loadAnnouncements(),loadManagedAnnouncements()]);return r;
+ });
+ const fileInput=$('announcementFile');
+ fileInput.onchange=async()=>{const file=fileInput.files[0];if(!file){if(!remove&&announcementImage(p.imageUrl)){$('announcementPreview').src=p.imageUrl;show('annPreviewArea');}else hide('annPreviewArea');return;}
+  if(!validAnnouncementFile(file)){fileInput.value='';result('圖片格式或大小不符合規定',true);fileInput.onchange();return;}
+  try{const data=await readAnnouncementFile(file);if(!fileInput.isConnected||fileInput.files[0]!==file)return;$('announcementPreview').src=data;show('annPreviewArea');result('');}catch(e){if(fileInput.isConnected)result(e.message,true);}
+ };
+ $('removeAnnouncementImage').onclick=()=>{remove=true;fileInput.value='';$('announcementPreview').removeAttribute('src');hide('annPreviewArea');};
+}
+function deleteAnnouncement(id){
+ if(dash?.actor?.role!=='admin')return;
+ const p=managedAnnouncements.find(x=>x.announcementId===id);if(!p)return;
+ modal('刪除公告及圖片','<p class="announce">將刪除「'+esc(p.title)+'」整則公告。相關公告圖片會撤銷公開分享並移至 Google 雲端硬碟垃圾桶，不影響場次及報名。</p><form><label>輸入目前管理員登入密碼<input name="currentPassword" type="password" autocomplete="current-password" required></label><button class="btn danger full">確認刪除公告及圖片</button></form>',async(d,f)=>{
+  let r;try{r=await api({action:'announcementDelete',announcementId:id,revision:p.revision,currentPassword:d.currentPassword});}finally{f.elements.currentPassword.value='';}
+  disableForm(f);await Promise.all([loadAnnouncements(),loadManagedAnnouncements()]);return r;
+ });
+}
+$('addAnnouncement').onclick=()=>openAnnouncement();
+
  document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const id=b.dataset.id,act=b.dataset.act;b.disabled=true;
  try{
  switch(act){
@@ -168,10 +230,11 @@ async function viewParticipants(id,scroll=false){const e=eventById(id,true);part
  case 'deleteVenue':case 'deleteMember':if(confirm('確定刪除？不影響已建立的活動及報名。')){const r=await api({action:act==='deleteVenue'?'venueDelete':'memberDelete',[act==='deleteVenue'?'venueId':'memberId']:id});dashNote(r.message);await loadDash();}break;
  case 'approve':case 'reject':case 'disable':if(confirm('確定變更此團主帳號狀態？')){const r=await api({action:'hostStatus',hostId:id,status:{approve:'approved',reject:'rejected',disable:'disabled'}[act]});dashNote(r.message);await loadDash();}break;
  case 'resetHost':resetHost(id);break;case 'renameHost':renameHost(id);break;case 'deleteHost':deleteHost(id);break;
+ case 'editAnnouncement':openAnnouncement(id);break;case 'deleteAnnouncement':deleteAnnouncement(id);break;
  case 'swap':await openSwap(id);break;
  case 'deleteReg':case 'resetCode':{
  const ask={deleteReg:'確定永久刪除此筆報名？候補將依序遞補。',resetCode:'確定重設取消碼？舊取消碼將失效。'}[act];if(!confirm(ask))break;
  const r=await api({action:{deleteReg:'deleteRegistration',resetCode:'resetCancelCode'}[act],registrationId:id});dashNote(r.message);if(r.cancelCode)alert(r.message+'：'+r.cancelCode);await loadDash();await viewParticipants(participantEvent);await loadEvents();break;}
  }
  }catch(err){alert(err.message);}finally{if(b.isConnected)b.disabled=false;}});
- loadEvents();
+ loadAnnouncements();loadEvents();

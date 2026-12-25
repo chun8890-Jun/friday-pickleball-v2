@@ -10,6 +10,17 @@
 <meta property="og:type" content="website">
 <title>匹克球歡樂打球團｜線上報名</title>
 <link rel="stylesheet" href="style.css?v=201">
+<style>
+/* 公告欄：沿用原有綠色系，簡潔可收合；不改場次卡片。 */
+.announcement-board{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;margin:0 0 26px}
+.announcement-board .section-head{margin-bottom:4px}.announcement-board .section-head h2{margin:0;font-size:22px}.announcement-board .muted{margin:7px 0 12px}
+.announcement-post{border-top:1px solid var(--line);padding:0}.announcement-post summary{cursor:pointer;padding:13px 0;overflow-wrap:anywhere;color:var(--green);font-size:16px;font-weight:650}
+.announcement-summary{display:inline}.announcement-summary .tag{margin-right:9px;white-space:normal}.announcement-meta{display:block;margin:4px 0 0 18px;color:var(--muted);font-size:12px;font-weight:400}
+.announcement-content{padding:0 0 14px;min-width:0}.announcement-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.75;padding:7px 0}
+.announcement-picture{display:block;max-width:100%;max-height:420px;width:auto;height:auto;object-fit:contain;border-radius:9px;margin:10px auto}
+.announcement-image-link{display:block;text-align:center;font-size:13px}.announcement-admin-post .announcement-content{padding:6px 0}.announcement-admin-post .announcement-picture{max-height:200px}.announcement-empty{padding:10px 0}.announcement-board #moreAnnouncements{margin-top:10px}
+@media(max-width:700px){.announcement-board{padding:16px;margin-bottom:21px}.announcement-picture{max-height:360px}.announcement-post summary{font-size:15px}}
+</style>
 </head>
 <body>
 <header class="hero"><div class="hero-inner"><div class="eyebrow">HAPPY PICKLEBALL CLUB</div><h1>匹克球歡樂打球團</h1><p>一起揮拍、一起流汗、一起享受打球的快樂！</p>
@@ -18,6 +29,12 @@
 </div></header>
 <main class="wrap">
 <section id="publicPanel">
+<section class="announcement-board" aria-labelledby="announcementHeading">
+<div class="section-head"><h2 id="announcementHeading">公告欄</h2><button type="button" id="refreshAnnouncements" class="btn secondary small">更新公告</button></div>
+<p class="muted">點選公告查看內容、報名注意事項及圖片。</p>
+<div id="publicAnnouncements" aria-live="polite"><p class="muted">正在載入公告…</p></div>
+<button id="moreAnnouncements" type="button" class="btn secondary small hidden">查看全部公告</button>
+</section>
 <div class="intro"><div><h2>活動場次</h2><p>選擇場次即可報名，額滿自動候補。</p></div><span id="updatedAt" class="muted"></span></div>
 <div id="notice" class="notice hidden" role="status"></div>
 <div class="filters"><label>搜尋場次<input id="search" placeholder="活動、場地、團主、團名"></label><label>日期<input id="filterDate" type="date"></label><label>團主<select id="filterHost"><option value="">所有團主</option></select></label><label>顯示<select id="filterStatus"><option value="upcoming">近期活動</option><option value="available">報名開放中</option><option value="history">已結束活動</option><option value="all">所有活動</option></select></label></div>
@@ -28,7 +45,7 @@
 <section id="dashboard" class="hidden" aria-live="polite">
 <div class="dash-head"><div><h2 id="dashTitle">管理專區</h2><p id="dashIdentity" class="muted"></p></div><div class="card-actions"><button class="btn secondary" id="dashRefresh">更新資料</button><button class="btn secondary" id="backHome">返回首頁</button><button class="btn danger" id="logout">登出</button></div></div>
 <div id="dashMessage" role="status" class="notice hidden"></div>
-<nav id="tabs" class="tabs"><button class="btn primary" data-tab="manage">場次管理</button><button class="btn secondary" data-tab="venues">常用地址</button><button class="btn secondary" data-tab="members">固定團友</button><button class="btn secondary hidden" id="hostTab" data-tab="hosts">團主管理</button><button class="btn secondary hidden" id="profileTab" data-tab="profile">個人設定</button></nav>
+<nav id="tabs" class="tabs"><button class="btn primary" data-tab="manage">場次管理</button><button class="btn secondary" data-tab="venues">常用地址</button><button class="btn secondary" data-tab="members">固定團友</button><button class="btn secondary hidden" id="hostTab" data-tab="hosts">團主管理</button><button class="btn secondary hidden" id="announcementTab" data-tab="announcements">公告管理</button><button class="btn secondary hidden" id="profileTab" data-tab="profile">個人設定</button></nav>
 <section id="panel-manage" class="panel">
 <div class="section-head"><h3>我的場次／場次管理</h3><button id="addEvent" class="btn primary">＋ 新增場次</button></div>
 <label>顯示場次<select id="manageFilter"><option value="active">近期場次</option><option value="all">全部（含隱藏及歷史）</option><option value="history">歷史場次</option><option value="hidden">隱藏場次</option></select></label>
@@ -38,9 +55,10 @@
 <section id="panel-venues" class="panel hidden"><div class="section-head"><h3>常用地址</h3><button id="addVenue" class="btn primary">＋ 新增地址</button></div><div id="venues"></div></section>
 <section id="panel-members" class="panel hidden"><div class="section-head"><h3>固定團友</h3><button id="addMember" class="btn primary">＋ 新增團友</button></div><label>搜尋姓名<input id="memberSearch" placeholder="輸入姓名或暱稱"></label><div id="members"></div></section>
 <section id="panel-hosts" class="panel hidden"><h3>團主管理</h3><p class="muted">核准後才能開團；停用或重設密碼會使舊登入失效。永久刪除帳號將保留原團隊資料，由管理員接管。</p><div id="hosts"></div></section>
+<section id="panel-announcements" class="panel hidden"><div class="section-head"><h3>公告管理</h3><button id="addAnnouncement" class="btn primary" disabled>＋ 新增公告</button></div><p class="muted">公告會顯示在首頁，所有球友皆可查看。</p><div id="managedAnnouncements"></div></section>
 <section id="panel-profile" class="panel hidden"><h3>個人設定</h3><form id="profileForm"><div class="form-grid"><label><span id="profileNameLabel">團主名稱</span><input name="name" required maxlength="40"></label><label><span id="profileTeamLabel">團名</span><input name="teamName" required maxlength="80"></label><label>目前密碼（更改密碼時填寫）<input name="currentPassword" type="password" autocomplete="current-password"></label><label>新密碼（不更改請留空）<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label></div><button class="btn primary" type="submit">儲存設定</button></form></section>
 </section>
 <footer>匹克球歡樂打球團 · Have fun & play pickleball</footer></main>
 <dialog id="modal"><div class="dialog-content"><button id="modalClose" class="x" aria-label="關閉">×</button><h2 id="modalTitle"></h2><div id="modalBody"></div><div id="modalResult" class="result" role="status"></div></div></dialog>
-<script src="app.js?v=204" defer></script>
+<script src="app.js?v=205" defer></script>
 </body></html>
