@@ -1,7 +1,8 @@
 'use strict';
 // 2.0 測試版原有部署網址，請勿改成 1.0 的 API。
 const API_URL='https://script.google.com/macros/s/AKfycbxjoRLAqO3kr94Pur2eODe9_ajRgDgWsSad0zV65-B1AqmPPZw1IeTP1QAFTQOTdBqa/exec';
-const VERSION='2.0.6';
+const VERSION='2.0.7';
+const GROUP_REGISTRATION_MAX=8;
 const LEVELS=['沒有打過','初學者程度','能來回擊球程度'];
 const PADDLES=['自備球拍','沒有球拍，需租借公用球拍'];
 const $=id=>document.getElementById(id);
@@ -68,7 +69,7 @@ function mapLink(e){return 'https://www.google.com/maps/search/?api=1&query='+en
 function publicCard(e){const full=e.confirmed>=e.capacity,regClosed=e.registrationClosed||(full&&e.waitFull),img=imageURL(e.imageUrl),progress=Math.max(0,Math.min(100,e.confirmed/Math.max(1,e.capacity)*100));
  return '<article class="event-card"><div class="card-title"><h3>'+esc(e.title||'歡樂打球')+'</h3><span class="tag '+(e.registrationClosed?'closed':full?'wait':'')+'">'+esc(statusText(e))+'</span></div><div class="role-line">團主：'+esc(e.hostName)+(e.teamName?' ｜ '+esc(e.teamName):'')+'</div><div class="event-meta"><div>📅 '+esc(fmtDate(e.date))+' '+esc(e.weekday)+'　'+esc(e.startTime)+'–'+esc(e.endTime)+'</div><div>📍 '+esc(e.venue)+'</div>'+courtLine(e.courts)+(e.address?'<div class="address">'+esc(e.address)+'　<a href="'+esc(mapLink(e))+'" target="_blank" rel="noopener noreferrer">地圖導航</a></div>':'')+'<div>每人 '+esc(e.fee||0)+' 元</div><div class="status-note">截止：'+esc(fmtDeadline(e.deadline))+'</div></div>'+
  (e.announcement?'<p class="announce">'+esc(e.announcement)+'</p>':'')+(e.description?'<div class="description">'+esc(e.description)+'</div>':'')+(img?'<a class="image-link" href="'+esc(img)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" class="dm" src="'+esc(img)+'" alt="活動 DM"></a>':'')+
- '<div class="counts"><span class="pill">正取 '+e.confirmed+'/'+e.capacity+'</span><span class="pill wait">候補 '+e.waitlist+(e.waitLimit===null?'':'/'+e.waitLimit)+'</span></div><div class="progress"><span style="width:'+progress+'%"></span></div>'+rosterHTML(e)+'<div class="card-actions">'+button(regClosed?(e.registrationClosed?'已截止':'候補額滿'):full?'加入候補':'立即報名','register',e.eventId,'primary',regClosed?'disabled':'')+button('取消報名','cancel',e.eventId,'secondary',e.cancellationClosed?'disabled':'')+button('複製場次連結','share',e.eventId,'secondary')+'<a class="btn secondary" href="https://social-plugins.line.me/lineit/share?url='+encodeURIComponent(shareURL(e.eventId))+'" target="_blank" rel="noopener noreferrer">LINE 分享</a></div></article>';
+ '<div class="counts"><span class="pill">正取 '+e.confirmed+'/'+e.capacity+'</span><span class="pill wait">候補 '+e.waitlist+(e.waitLimit===null?'':'/'+e.waitLimit)+'</span></div><div class="progress"><span style="width:'+progress+'%"></span></div>'+rosterHTML(e)+'<div class="card-actions">'+button(regClosed?(e.registrationClosed?'已截止':'候補額滿'):full?'加入候補':'立即報名','register',e.eventId,'primary',regClosed?'disabled':'')+button('幫親友代報','groupRegister',e.eventId,'secondary',regClosed?'disabled':'')+button('取消報名','cancel',e.eventId,'secondary',e.cancellationClosed?'disabled':'')+button('複製場次連結','share',e.eventId,'secondary')+'<a class="btn secondary" href="https://social-plugins.line.me/lineit/share?url='+encodeURIComponent(shareURL(e.eventId))+'" target="_blank" rel="noopener noreferrer">LINE 分享</a></div></article>';
 }
 function renderEvents(){if(!publicDataLoaded)return;let list=events.slice();const q=$('search').value.trim().toLowerCase(),date=$('filterDate').value,host=$('filterHost').value,mode=$('filterStatus').value;
  if(selectedEvent){list=list.filter(e=>e.eventId===selectedEvent);show('showAll');}else{hide('showAll');list=list.filter(e=>(!q||[e.title,e.venue,e.address,courtSummary(e.courts),e.hostName,e.teamName].join(' ').toLowerCase().includes(q))&&(!date||e.date===date)&&(!host||e.hostName===host)&&(mode==='all'||mode==='history'&&e.past||mode==='upcoming'&&!e.past||mode==='available'&&!e.registrationClosed&&!(e.confirmed>=e.capacity&&e.waitFull)));}
@@ -81,11 +82,50 @@ async function loadEvents(){try{const r=await jsonp({action:'getEvents'});if(!r.
  $('refreshBtn').onclick=loadEvents;['search','filterDate','filterHost','filterStatus'].forEach(id=>$(id).addEventListener('input',renderEvents));
  $('showAll').onclick=()=>{selectedEvent='';const u=new URL(location.href);u.searchParams.delete('event');history.replaceState(null,'',u.href);renderEvents();};
  function eventById(id,managed=false){const e=(managed?dash?.events:events)?.find(e=>e.eventId===id);if(!e)throw new Error('找不到場次，請重新整理');return e;}
- function regFields(publicForm=true){return '<label>姓名／暱稱<input name="name" required maxlength="40" placeholder="請輸入報名姓名"></label><label>自訂四位數取消碼<input name="cancelCode" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" '+(!publicForm?'value="'+String(crypto.getRandomValues(new Uint16Array(1))[0]%10000).padStart(4,'0')+'"':'')+' placeholder="請設定四位數字"></label><label>球技程度<select name="level">'+options(LEVELS,LEVELS[0])+'</select></label><label>球拍需求<select name="paddleRental">'+options(PADDLES,PADDLES[0])+'</select></label><p class="muted">'+(publicForm?'送出後，所填姓名／暱稱會顯示在公開報名名單。可使用暱稱，請勿填寫私密資訊。':'代為報名的姓名／暱稱會公開顯示，請先取得球友同意。取消碼請私下轉告。')+'</p>';}
+ function paddleBorrowNote(){return '<aside class="paddle-borrow-note"><strong>球拍借用</strong><p>建議自己準備或跟球友借，球場可租借但需要押金</p></aside>';}
+ function regFields(publicForm=true,withNotice=true){return '<label>姓名／暱稱<input name="name" required maxlength="40" placeholder="請輸入報名姓名"></label><label>自訂四位數取消碼<input name="cancelCode" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" '+(!publicForm?'value="'+String(crypto.getRandomValues(new Uint16Array(1))[0]%10000).padStart(4,'0')+'"':'')+' placeholder="請設定四位數字"></label><label>球技程度<select name="level">'+options(LEVELS,LEVELS[0])+'</select></label><label>球拍需求<select name="paddleRental">'+options(PADDLES,PADDLES[0])+'</select></label>'+(withNotice?paddleBorrowNote()+'<p class="muted">'+(publicForm?'送出後，所填姓名／暱稱會顯示在公開報名名單。可使用暱稱，請勿填寫私密資訊。':'代為報名的姓名／暱稱會公開顯示，請先取得球友同意。取消碼請私下轉告。')+'</p>':'');}
  function disableForm(form){form.querySelectorAll('input,select,textarea,button').forEach(el=>el.disabled=true);}
  function openRegister(id,managed=false){const e=eventById(id,managed);modal(managed?'代為報名':'活動報名','<p class="muted">'+esc(e.title)+'｜'+esc(e.date)+' '+esc(e.startTime)+'</p><form>'+regFields(!managed)+'<button class="btn primary full" type="submit">送出報名</button></form>',async(d,form)=>{
   const r=await (managed?api:post)({...d,action:managed?'managerRegister':'register',eventId:id});disableForm(form);await loadEvents();if(managed){await loadDash();await viewParticipants(id);}return r.message+'\n取消碼：'+r.cancelCode+'（請私下保存或轉告球友）';
  });}
+ // 多人資料使用同名欄位，FormData.getAll 按畫面排列收集；不把取消碼儲存在瀏覽器。
+ function guestRowHTML(i){
+  return '<fieldset class="guest-row"><legend>第 '+i+' 位球友</legend><div class="form-grid">'+regFields(true,false)+'</div><button class="btn secondary small guest-remove" type="button" data-remove-guest '+(i===1?'disabled':'')+'>移除此位</button></fieldset>';
+ }
+ function groupPeople(formData){
+  const fields=['name','cancelCode','level','paddleRental'],lists=fields.map(k=>formData.getAll(k)),n=lists[0].length;
+  if(n<1||n>GROUP_REGISTRATION_MAX||lists.some(a=>a.length!==n))throw new Error('每次可代報 1 至 '+GROUP_REGISTRATION_MAX+' 人，請確認每位球友資料');
+  const names=new Set();
+  return Array.from({length:n},(_,i)=>{
+   const p=Object.fromEntries(fields.map((k,j)=>[k,String(lists[j][i]).trim()]));
+   if(!p.name||p.name.length>40||/[\u0000-\u001f\u007f]/.test(p.name)||!/^\d{4}$/.test(p.cancelCode)||!LEVELS.includes(p.level)||!PADDLES.includes(p.paddleRental))throw new Error('請確認第 '+(i+1)+' 位球友的資料及四位數取消碼');
+   const key=p.name.normalize('NFKC').toLowerCase();if(names.has(key))throw new Error('第 '+(i+1)+' 位姓名重複，請使用不同暱稱');names.add(key);return p;
+  });
+ }
+ function groupResultText(r){return r.message+'\n\n'+r.added.map((p,i)=>(i+1)+'. '+p.name+'｜'+(p.status==='confirmed'?'正取':'候補第 '+p.queueNo+' 位')+'\n取消碼：'+p.cancelCode).join('\n\n')+'\n\n請私下保存各人的取消碼或分別轉告本人。取消報名時可個別使用該姓名及取消碼。';}
+ function groupCapacityHint(e){
+  const free=Math.max(0,Number(e.capacity)-Number(e.confirmed)),wait=e.waitLimit==null?'候補不限':'剩餘候補 '+Math.max(0,Number(e.waitLimit)-Number(e.waitlist))+' 位';
+  return '目前剩餘正取 '+free+' 位｜'+wait+'（以送出時為準）';
+ }
+ function bindGuestRows(list,add,submit){
+  const refresh=()=>{const rows=Array.from(list.querySelectorAll('.guest-row'));rows.forEach((row,i)=>{row.querySelector('legend').textContent='第 '+(i+1)+' 位球友';row.querySelector('[data-remove-guest]').disabled=rows.length===1;});add.disabled=rows.length>=GROUP_REGISTRATION_MAX;submit.textContent='送出 '+rows.length+' 位報名';};
+  add.onclick=()=>{if(modalBusy)return;const n=list.querySelectorAll('.guest-row').length;if(n>=GROUP_REGISTRATION_MAX)return;list.insertAdjacentHTML('beforeend',guestRowHTML(n+1));refresh();list.lastElementChild.querySelector('input').focus();};
+  list.onclick=e=>{const b=e.target.closest('[data-remove-guest]');if(!b||b.disabled||modalBusy||list.querySelectorAll('.guest-row').length<=1)return;b.closest('.guest-row').remove();refresh();};
+  refresh();return refresh;
+ }
+ function openGroupRegister(id){
+  const e=eventById(id);if(e.registrationClosed||(e.confirmed>=e.capacity&&e.waitFull))throw new Error('本場已截止或候補額滿');
+  let refresh=()=>{};
+  modal('幫親友代報','<p class="muted">'+esc(e.title)+'｜'+esc(e.date)+' '+esc(e.startTime)+'</p><div class="group-availability">'+esc(groupCapacityHint(e))+'</div><p class="muted">可包含自己及親友。每人各占一個名額，依填寫順序分配正取、候補；姓名／暱稱會公開，請先取得本人同意，勿填寫私密資訊。若剩餘名額不足，本次所有人均不新增。</p><form id="groupRegForm" autocomplete="off">'+paddleBorrowNote()+'<div id="guestRows">'+guestRowHTML(1)+'</div><button type="button" class="btn secondary full" id="addGuest">＋ 再新增一位球友（最多 '+GROUP_REGISTRATION_MAX+' 位）</button><button id="submitGuests" type="submit" class="btn primary full">送出 1 位報名</button></form>',async(d,form)=>{
+   const people=groupPeople(new FormData(form));
+   disableForm(form);
+   let r;try{r=await post({action:'registerGroup',eventId:id,people:JSON.stringify(people)});}
+   catch(err){form.querySelectorAll('input,select,textarea,button').forEach(el=>el.disabled=false);refresh();throw err;}
+   // 已成功時移除表單，避免再次點擊送出。取消碼只放在此私人回覆。
+   form.remove();result(groupResultText(r));await loadEvents();
+  });
+  refresh=bindGuestRows($('guestRows'),$('addGuest'),$('submitGuests'));
+ }
  function openCancel(id){const e=eventById(id);modal('取消報名','<p class="muted">'+esc(e.title)+'</p><form><label>報名姓名／暱稱<input name="name" required maxlength="40"></label><label>取消碼<input name="cancelCode" required inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6"></label><button class="btn danger full">確認取消</button></form>',async(d,f)=>{const r=await post({...d,action:'cancel',eventId:id});disableForm(f);await loadEvents();return r;});}
 function openLogin(){modal('團主／管理員登入','<form><label>登入身分<select name="role" id="loginRole"><option value="host">團主</option><option value="admin">管理員</option></select></label><label id="usernameLabel">團主帳號<input name="username" autocomplete="username" required></label><label>密碼<input name="password" type="password" required autocomplete="current-password"></label><button class="btn primary full">登入</button></form>',async(d,f)=>{
  const r=await post(d.role==='admin'?{action:'adminLogin',pin:d.password}:{action:'hostLogin',username:d.username,password:d.password});token=r.token;
@@ -239,7 +279,7 @@ $('addAnnouncement').onclick=()=>openAnnouncement();
  document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const id=b.dataset.id,act=b.dataset.act;b.disabled=true;
  try{
  switch(act){
- case 'share':await share(id);break;case 'register':openRegister(id);break;case 'cancel':openCancel(id);break;
+ case 'share':await share(id);break;case 'register':openRegister(id);break;case 'groupRegister':openGroupRegister(id);break;case 'cancel':openCancel(id);break;
  case 'managerRegister':openRegister(id,true);break;case 'view':await viewParticipants(id,true);break;
  case 'editEvent':openEvent(id);break;case 'copyEvent':openEvent(id,true);break;
  case 'toggle':await changeEvent(id,eventById(id,true).status==='open'?'closed':'open');break;case 'hideEvent':await changeEvent(id,'hidden');break;case 'restoreEvent':await changeEvent(id,'restore');break;
