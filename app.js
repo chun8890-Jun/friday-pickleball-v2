@@ -1,7 +1,7 @@
 'use strict';
 // 2.0 測試版原有部署網址，請勿改成 1.0 的 API。
 const API_URL='https://script.google.com/macros/s/AKfycbxjoRLAqO3kr94Pur2eODe9_ajRgDgWsSad0zV65-B1AqmPPZw1IeTP1QAFTQOTdBqa/exec';
-const VERSION='2.0.10';
+const VERSION='2.0.11';
 const GROUP_REGISTRATION_MAX=8;
 const MANAGER_GROUP_REGISTRATION_MAX=16;
 const LEVELS=['沒有打過','初學者程度','能來回擊球程度'];
@@ -22,18 +22,32 @@ let events=[],dash=null,token='',participantEvent='',modalBusy=false,publicDataL
 let publicEventsEpoch=0,dashEpoch=0;
 let selectedEvent=new URL(location.href).searchParams.get('event')||'';
 let dashboardTab='manage';
-function jsonp(params){return new Promise((resolve,reject)=>{
+function jsonp(params,timeout=18000){return new Promise((resolve,reject)=>{
  const cb='jsonp_'+Date.now()+'_'+Math.random().toString(36).slice(2),script=document.createElement('script');
- let done=false;const timer=setTimeout(()=>finish(new Error('連線逾時')),18000);
+ let done=false;const timer=setTimeout(()=>finish(new Error('連線逾時')),timeout);
  function finish(error,value){if(done)return;done=true;clearTimeout(timer);delete window[cb];script.remove();error?reject(error):resolve(value);}
  window[cb]=value=>finish(null,value);script.onerror=()=>finish(new Error('無法連線 Apps Script，請檢查部署網址及權限'));
  script.src=API_URL+'?'+new URLSearchParams({...params,callback:cb});script.referrerPolicy='no-referrer';document.head.appendChild(script);
 });}
+const EARLY_RESULT_ACTIONS=new Set(['register','registerGroup','managerRegister','managerRegisterGroup','batchRegister','cancel','deleteRegistration','swapRegistration','clearRegistrations','resetCancelCode']);
+function checkedResult(r){if(!r.ok)throw new Error(r.error||'操作失敗');return r;}
 async function post(data){
  const requestId=crypto.randomUUID(),proof=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
- try{await fetch(API_URL,{method:'POST',mode:'no-cors',body:new URLSearchParams({...data,requestId,proof}),headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},referrerPolicy:'no-referrer'});}
- catch(err){throw new Error('連線中斷，請先更新頁面確認是否已送出，避免重複操作');}
- for(let i=0;i<25;i++){if(i>0)await new Promise(r=>setTimeout(r,i<3?600:1200));const r=await jsonp({action:'getResult',requestId,proof});if(!r.pending){if(!r.ok)throw new Error(r.error||'操作失敗');return r;}}
+ const params={action:'getResult',requestId,proof};
+ // 不重送 POST。對報名與名單異動，若 POST 較慢可提早查一次結果；後端只在 flush 完成後回傳。
+ const submitted=fetch(API_URL,{method:'POST',mode:'no-cors',body:new URLSearchParams({...data,requestId,proof}),headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},referrerPolicy:'no-referrer'}).then(()=>true,()=>false);
+ if(EARLY_RESULT_ACTIONS.has(data.action)){
+  let timerId;
+  const first=await Promise.race([submitted.then(()=>false),new Promise(resolve=>{timerId=setTimeout(()=>resolve(true),900);})]);
+  clearTimeout(timerId);
+  if(first){
+   // 限制探查等待時間，且網路錯誤時保留原有確認流程；不無限制平行輪詢。
+   let ready=null;try{ready=await jsonp(params,4500);}catch(err){}
+   if(ready&&!ready.pending)return checkedResult(ready);
+  }
+ }
+ if(!await submitted)throw new Error('連線中斷，請先更新頁面確認是否已送出，避免重複操作');
+ for(let i=0;i<25;i++){if(i>0)await new Promise(r=>setTimeout(r,i<3?600:1200));const r=await jsonp(params);if(!r.pending)return checkedResult(r);}
  throw new Error('系統尚未回覆，請先重新整理確認結果，勿重複送出。');
 }
 const api=p=>post({...p,token});
@@ -234,14 +248,14 @@ async function viewParticipants(id,scroll=false,initial=null){const epoch=++part
  $('closeParticipants').onclick=()=>{participantEvent='';participantViewEpoch++;hide('participantsPanel');$('participants').innerHTML='';};
  function batch(id){const e=eventById(id,true),group=archivedGroup(e.ownerId);if(e.ownerId!==dash.actor.id&&dash.actor.role==='admin'&&!group){modal('加入固定團友','<p>此場次屬於其他團主。你仍可代為報名，該團主登入後可使用自己的固定團友名單。</p>');return;}
  modal('加入固定團友','<p class="muted">已報名的姓名會自動略過。'+(group?' 本場使用原團隊的封存固定團友名單。':'')+'</p><form>'+memberChoice(group?group.members:dash.members)+'<button class="btn primary full">加入名單</button></form>',async(d,f)=>{if(d.memberMode==='none')throw new Error('請先選擇加入方式');const r=await api({...d,action:'batchRegister',eventId:id,memberIds:JSON.stringify(new FormData(f).getAll('memberIds'))});f.remove();await registrationSuccess(r,id,true,r.message+codesText(r.added));});bindMembers();}
- function clearRegs(id){const e=eventById(id,true);modal('清空整場報名','<p class="announce">將永久刪除「'+esc(e.title)+'」所有現有報名資料，場次及異動紀錄保留；清空也會記錄操作。</p><form><label>輸入目前登入密碼確認<input name="currentPassword" type="password" required autocomplete="current-password"></label><button class="btn danger full">確認清空</button></form>',async(d,f)=>{let r;try{r=await api({...d,action:'clearRegistrations',eventId:id});}finally{f.elements.currentPassword.value='';}disableForm(f);await loadDash();await viewParticipants(id);await loadEvents();return r;});}
+ function clearRegs(id){const e=eventById(id,true);modal('清空整場報名','<p class="announce">將永久刪除「'+esc(e.title)+'」所有現有報名資料，場次及異動紀錄保留；清空也會記錄操作。</p><form><label>輸入目前登入密碼確認<input name="currentPassword" type="password" required autocomplete="current-password"></label><button class="btn danger full">確認清空</button></form>',async(d,f)=>{let r;try{r=await api({...d,action:'clearRegistrations',eventId:id});}finally{f.elements.currentPassword.value='';}f.remove();await registrationSuccess(r,id,true,r.message);});}
  async function openSwap(id){
  const eid=participantEvent,e=eventById(eid,true),r=await api({action:'participants',eventId:eid});
  if(participantEvent!==eid)return;
  const current=r.data.find(x=>x.registrationId===id&&x.status==='confirmed');
  const waiting=r.data.filter(x=>x.status==='waitlist');
  if(!current||!waiting.length)throw new Error('名單已變動，請重新整理報名名單');
- modal('正取與候補互換','<p>正取球友：'+esc(current.name)+'</p><p class="muted">請選擇一位候補與其交換。原正取球友將排到候補最後，其餘候補維持原順序。</p><form><label>選擇候補球友<select name="waitlistId" required><option value="">請選擇</option>'+waiting.map(x=>opt(x.registrationId,x.queueNo+'. '+x.name,'')).join('')+'</select></label><button class="btn primary full">確認互換</button></form>',async(d,f)=>{const result=await api({action:'swapRegistration',registrationId:id,waitlistId:d.waitlistId});disableForm(f);await loadDash();await viewParticipants(eid);await loadEvents();return result;});
+ modal('正取與候補互換','<p>正取球友：'+esc(current.name)+'</p><p class="muted">請選擇一位候補與其交換。原正取球友將排到候補最後，其餘候補維持原順序。</p><form><label>選擇候補球友<select name="waitlistId" required><option value="">請選擇</option>'+waiting.map(x=>opt(x.registrationId,x.queueNo+'. '+x.name,'')).join('')+'</select></label><button class="btn primary full">確認互換</button></form>',async(d,f)=>{const result=await api({action:'swapRegistration',registrationId:id,waitlistId:d.waitlistId});f.remove();await registrationSuccess(result,eid,true,result.message);});
  }
  function renderVenues(){if(!dash)return;$('venues').innerHTML=dash.venues.map(v=>'<div class="admin-event"><strong>'+esc(v.venue)+(yes(v.isDefault)?'（預設）':'')+'</strong><p>'+esc(v.address)+'</p>'+courtLine(v.courtOptions,'可選球場')+'<div class="card-actions">'+button('編輯','editVenue',v.venueId,'secondary small')+button('刪除','deleteVenue',v.venueId,'danger small')+'</div></div>').join('')||'<p class="empty">尚未儲存常用地址。</p>';}
  function openVenue(id=''){const v=[...dash.venues,...(dash.archivedGroups||[]).flatMap(g=>g.venues)].find(v=>v.venueId===id)||{};modal(id?'編輯地址':'新增常用地址','<form>'+inputField('場地名稱','venue',v.venue,'required maxlength="80"')+inputField('詳細地址','address',v.address,'required maxlength="200"')+'<label>可選球場編號／名稱（選填）<textarea name="courtOptionsText" rows="3" maxlength="1500" placeholder="例如 A 場、B 場、C 場、D 場">'+esc(courtArray(v.courtOptions).join('、'))+'</textarea></label><p class="muted">可輸入英文字母、數字或自訂名稱，以逗號、頓號或換行分隔，最多 30 個。設定後新增場次即可勾選。</p><label class="choice"><input type="checkbox" name="isDefault" value="true" '+(yes(v.isDefault)?'checked':'')+'>設為預設場地</label><button class="btn primary full">儲存地址</button></form>',async(d,f)=>{const r=await api({...d,action:'venueSave',venueId:id,courtOptions:JSON.stringify(validateCourts(parseCourtText(d.courtOptionsText)))});disableForm(f);await loadDash();return r;});}
@@ -339,7 +353,7 @@ $('addAnnouncement').onclick=()=>openAnnouncement();
  case 'swap':await openSwap(id);break;
  case 'deleteReg':case 'resetCode':{
  const ask={deleteReg:'確定移除此筆報名？候補將依序遞補，並保留異動紀錄。',resetCode:'確定重設取消碼？舊取消碼將失效。'}[act];if(!confirm(ask))break;
- const r=await api({action:{deleteReg:'deleteRegistration',resetCode:'resetCancelCode'}[act],registrationId:id});dashNote(r.message);if(r.cancelCode)alert(r.message+'：'+r.cancelCode);await loadDash();await viewParticipants(participantEvent);await loadEvents();break;}
+ const eid=participantEvent,r=await api({action:{deleteReg:'deleteRegistration',resetCode:'resetCancelCode'}[act],registrationId:id});dashNote(r.message);if(r.cancelCode)alert(r.message+'：'+r.cancelCode);try{await refreshRegistrationViews(r,eid,true);}catch(err){dashNote(r.message+'；名單更新未完成，請手動更新。');}break;}
  }
  }catch(err){alert(err.message);}finally{if(b.isConnected)b.disabled=false;}});
  loadAnnouncements();loadEvents();
