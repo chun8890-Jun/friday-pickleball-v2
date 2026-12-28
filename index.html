@@ -32,6 +32,13 @@
 /* 報名表內的球拍借用提醒：只顯示一次，適合手機閱讀。 */
 .paddle-borrow-note{color:#57460c;background:#fffbea;border:1px solid #e7d187;border-radius:10px;margin:12px 0;padding:11px 13px;overflow-wrap:anywhere}
 .paddle-borrow-note strong{font-size:15px;display:block;color:#59440b;margin-bottom:4px}.paddle-borrow-note p{margin:0;font-size:14px;line-height:1.65;color:#59440b}
+/* 自動遞補標記、管理端異動紀錄 */
+.promotion-badge{display:inline-block;font-size:11px;font-weight:700;line-height:1.4;color:#14532d;background:#dcfce7;border:1px solid #a7e1b7;border-radius:6px;padding:2px 5px;margin:2px 0 2px 6px;vertical-align:middle;white-space:normal}
+.promotion-time{display:block;font-size:12px;color:var(--muted);line-height:1.5;margin-top:3px}
+.registration-history{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}.registration-history h4{margin:0 0 4px}.registration-history .muted{font-size:13px}
+.history-list{list-style:none;padding:0;margin:10px 0}.history-entry{padding:11px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.history-entry-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}.history-entry-head strong{font-size:15px}.history-kind{display:inline-flex;font-size:12px;color:#334155;background:#e2e8f0;padding:3px 7px;border-radius:6px;font-weight:650}.history-promoted{background:#dcfce7;color:#14532d}.history-cancelled{background:#fee2e2;color:#991b1b}
+.history-description,.history-reason{font-size:13px;line-height:1.6;margin:4px 0}.history-entry time{display:block}
 </style>
 </head>
 <body>
@@ -72,5 +79,5 @@
 </section>
 <footer>匹克球歡樂打球團 · Have fun & play pickleball</footer></main>
 <dialog id="modal"><div class="dialog-content"><button id="modalClose" class="x" aria-label="關閉">×</button><h2 id="modalTitle"></h2><div id="modalBody"></div><div id="modalResult" class="result" role="status"></div></div></dialog>
-<script src="app.js?v=207-paddle" defer></script>
+<script src="app.js?v=208-history" defer></script>
 </body></html>
