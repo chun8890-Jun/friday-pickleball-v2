@@ -1,7 +1,7 @@
 'use strict';
 // 2.0 測試版原有部署網址，請勿改成 1.0 的 API。
 const API_URL='https://script.google.com/macros/s/AKfycbxjoRLAqO3kr94Pur2eODe9_ajRgDgWsSad0zV65-B1AqmPPZw1IeTP1QAFTQOTdBqa/exec';
-const VERSION='2.0.11';
+const VERSION='2.0.12';
 const GROUP_REGISTRATION_MAX=8;
 const MANAGER_GROUP_REGISTRATION_MAX=16;
 const LEVELS=['沒有打過','初學者程度','能來回擊球程度'];
@@ -19,7 +19,8 @@ const fmtDate=v=>v||'';
 const fmtDeadline=v=>v?new Date(v).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'未設定';
 const imageURL=url=>/^https:\/\//i.test(url||'')||url==='20270101.jpg'?url:'';
 let events=[],dash=null,token='',participantEvent='',modalBusy=false,publicDataLoaded=false;
-let publicEventsEpoch=0,dashEpoch=0;
+let publicEventsEpoch=0,dashEpoch=0,publicScope='',resourceEpoch=0;
+const sectionEpochs={venues:0,members:0,hosts:0};
 let selectedEvent=new URL(location.href).searchParams.get('event')||'';
 let dashboardTab='manage';
 function jsonp(params,timeout=18000){return new Promise((resolve,reject)=>{
@@ -35,7 +36,7 @@ async function post(data){
  const requestId=crypto.randomUUID(),proof=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
  const params={action:'getResult',requestId,proof};
  // 不重送 POST。對報名與名單異動，若 POST 較慢可提早查一次結果；後端只在 flush 完成後回傳。
- const submitted=fetch(API_URL,{method:'POST',mode:'no-cors',body:new URLSearchParams({...data,requestId,proof}),headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},referrerPolicy:'no-referrer'}).then(()=>true,()=>false);
+ const submitted=fetch(API_URL,{method:'POST',mode:'no-cors',body:new URLSearchParams({...data,lite:'1',requestId,proof}),headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},referrerPolicy:'no-referrer'}).then(()=>true,()=>false);
  if(EARLY_RESULT_ACTIONS.has(data.action)){
   let timerId;
   const first=await Promise.race([submitted.then(()=>false),new Promise(resolve=>{timerId=setTimeout(()=>resolve(true),900);})]);
@@ -93,12 +94,16 @@ function renderEvents(){if(!publicDataLoaded)return;let list=events.slice();cons
  if(selectedEvent){list=list.filter(e=>e.eventId===selectedEvent);show('showAll');}else{hide('showAll');list=list.filter(e=>(!q||[e.title,e.venue,e.address,courtSummary(e.courts),e.hostName,e.teamName].join(' ').toLowerCase().includes(q))&&(!date||e.date===date)&&(!host||e.hostName===host)&&(mode==='all'||mode==='history'&&e.past||mode==='upcoming'&&!e.past||mode==='available'&&!e.registrationClosed&&!(e.confirmed>=e.capacity&&e.waitFull)));}
  $('events').innerHTML=list.map(publicCard).join('')||'<p class="loading">'+(selectedEvent?'此場次不存在、已隱藏或已移除。':'沒有符合的場次。')+'</p>';
 }
-async function loadEvents(strict=false){const epoch=++publicEventsEpoch;try{const r=await jsonp({action:'getEvents'});if(epoch!==publicEventsEpoch)return;if(!r.ok)throw new Error(r.error);if(r.version!==VERSION)throw new Error('後端尚未升級成功，請先完成新版 Apps Script 部署');
- events=r.data||[];publicDataLoaded=true;const names=[...new Set(events.map(e=>e.hostName))];let h=$('filterHost').value;$('filterHost').innerHTML=opt('','所有團主',h)+names.map(n=>opt(n,n,h)).join('');
+function requestedPublicScope(){return selectedEvent?'detail:'+selectedEvent:({history:'history',all:'all'}[$('filterStatus').value]||'upcoming');}
+async function loadEvents(strict=false){const epoch=++publicEventsEpoch,scope=requestedPublicScope();
+ if(scope!==publicScope){publicDataLoaded=false;$('events').innerHTML='<p class="loading">場次載入中…</p>';if(selectedEvent)show('showAll');}
+ try{const r=await jsonp({action:'getEvents',scope:selectedEvent?'detail':scope,...(selectedEvent?{eventId:selectedEvent}:{})});if(epoch!==publicEventsEpoch)return;if(!r.ok)throw new Error(r.error);if(r.version!==VERSION)throw new Error('後端尚未升級成功，請先完成新版 Apps Script 部署');
+ events=r.data||[];publicScope=scope;publicDataLoaded=true;const names=[...new Set(events.map(e=>e.hostName))];let h=$('filterHost').value;if(h&&!names.includes(h))names.push(h);$('filterHost').innerHTML=opt('','所有團主',h)+names.map(n=>opt(n,n,h)).join('');
  $('updatedAt').textContent='更新：'+new Date().toLocaleTimeString('zh-TW');hide('notice');renderEvents();
  }catch(err){if(epoch!==publicEventsEpoch)return;if(strict===true)throw err;note('notice',err.message,true);if(!publicDataLoaded)$('events').innerHTML='<p class="loading">場次載入失敗，請點選更新場次。</p>';}}
- $('refreshBtn').onclick=loadEvents;['search','filterDate','filterHost','filterStatus'].forEach(id=>$(id).addEventListener('input',renderEvents));
- $('showAll').onclick=()=>{selectedEvent='';const u=new URL(location.href);u.searchParams.delete('event');history.replaceState(null,'',u.href);renderEvents();};
+ $('refreshBtn').onclick=loadEvents;['search','filterDate','filterHost'].forEach(id=>$(id).addEventListener('input',renderEvents));
+ $('filterStatus').addEventListener('input',()=>{if(publicScope!==requestedPublicScope()||!publicDataLoaded)loadEvents();else renderEvents();});
+ $('showAll').onclick=()=>{selectedEvent='';const u=new URL(location.href);u.searchParams.delete('event');history.replaceState(null,'',u.href);loadEvents();};
  function eventById(id,managed=false){const e=(managed?dash?.events:events)?.find(e=>e.eventId===id);if(!e)throw new Error('找不到場次，請重新整理');return e;}
  function paddleBorrowNote(){return '<aside class="paddle-borrow-note"><strong>球拍借用</strong><p>建議自己準備或跟球友借，球場可租借但需要押金</p></aside>';}
  function regFields(publicForm=true,withNotice=true){return '<label>姓名／暱稱<input name="name" required maxlength="40" placeholder="請輸入報名姓名"></label><label>自訂四位數取消碼<input name="cancelCode" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" '+(!publicForm?'value="1234"':'')+' placeholder="請設定四位數字"></label><label>球技程度<select name="level">'+options(LEVELS,LEVELS[0])+'</select></label><label>球拍需求<select name="paddleRental">'+options(PADDLES,PADDLES[0])+'</select></label>'+(withNotice?paddleBorrowNote()+'<p class="muted">'+(publicForm?'送出後，所填姓名／暱稱會顯示在公開報名名單。可使用暱稱，請勿填寫私密資訊。':'代為報名的姓名／暱稱會公開顯示，請先取得球友同意。取消碼預設 1234，可自行修改；因預設碼容易被猜到，建議更改並私下轉告。')+'</p>':'');}
@@ -106,15 +111,20 @@ async function loadEvents(strict=false){const epoch=++publicEventsEpoch;try{cons
  // 成功回覆內含最新本場名單，只更新本場；資料過大或附加讀取失敗時才重新向伺服器查詢。
  async function refreshRegistrationViews(r,id,managed=false){
   const f=r.refresh;
-  const publicReady=f&&publicDataLoaded&&(!f.publicEvent||f.publicEvent.eventId===id);
-  const managerReady=!managed||!!(f?.managedEvent?.eventId===id&&f.participants?.ok&&dash?.events?.some(e=>e.eventId===id));
-  if(publicReady&&managerReady&&(!f.publicEvent||events.some(e=>e.eventId===id))){
-   if(f.publicEvent){publicEventsEpoch++;events=events.map(e=>e.eventId===id?f.publicEvent:e);$('updatedAt').textContent='更新：'+new Date().toLocaleTimeString('zh-TW');hide('notice');renderEvents();}
-   if(managed){dashEpoch++;dash.events=dash.events.map(e=>e.eventId===id?f.managedEvent:e);renderManaged();await viewParticipants(id,false,f.participants);}
-   return;
+  if(f){
+   const managerReady=!managed||!!(f.managedEvent?.eventId===id&&f.participants?.ok&&dash?.events?.some(e=>e.eventId===id));
+   const scope=publicScope||requestedPublicScope(),ev=f.publicEvent;
+   const relevant=!!ev&&(scope.startsWith('detail:')?scope==='detail:'+id:scope==='all'||(scope==='history'?ev.past:!ev.past));
+   const exists=events.some(e=>e.eventId===id);
+   const publicReady=(!relevant&&!exists)||(publicDataLoaded&&(!relevant||exists));
+   if(publicReady&&managerReady){
+    if(publicDataLoaded&&exists){publicEventsEpoch++;events=relevant?events.map(e=>e.eventId===id?ev:e):events.filter(e=>e.eventId!==id);$('updatedAt').textContent='更新：'+new Date().toLocaleTimeString('zh-TW');hide('notice');renderEvents();}
+    if(managed){dashEpoch++;dash.events=dash.events.map(e=>e.eventId===id?f.managedEvent:e);renderManaged();await viewParticipants(id,false,f.participants);}
+    return;
+   }
   }
-  // 舊回覆、未載入首頁或超大場次：並行更新首頁及管理資料，不影響已成功的報名。
-  await Promise.all([loadEvents(true),managed?(async()=>{await loadDash(true);await viewParticipants(id);})():Promise.resolve()]);
+  // 快照缺失時才重新查詢；範圍切換後不回到完整歷史清單。
+  await Promise.all([loadEvents(true),managed?(async()=>{await loadDash(true);if(dash?.events?.some(e=>e.eventId===id))await viewParticipants(id);})():Promise.resolve()]);
  }
  async function registrationSuccess(r,id,managed,msg){
   result(msg);
@@ -171,30 +181,54 @@ async function loadEvents(strict=false){const epoch=++publicEventsEpoch;try{cons
  }
  function openCancel(id){const e=eventById(id);modal('取消報名','<p class="muted">'+esc(e.title)+'</p><form><label>報名姓名／暱稱<input name="name" required maxlength="40"></label><label>取消碼<input name="cancelCode" required inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6"></label><button class="btn danger full">確認取消</button></form>',async(d,f)=>{const r=await post({...d,action:'cancel',eventId:id});f.remove();await registrationSuccess(r,id,false,r.message);});}
 function openLogin(){modal('團主／管理員登入','<form><label>登入身分<select name="role" id="loginRole"><option value="host">團主</option><option value="admin">管理員</option></select></label><label id="usernameLabel">團主帳號<input name="username" autocomplete="username" required></label><label>密碼<input name="password" type="password" required autocomplete="current-password"></label><button class="btn primary full">登入</button></form>',async(d,f)=>{
- const r=await post(d.role==='admin'?{action:'adminLogin',pin:d.password}:{action:'hostLogin',username:d.username,password:d.password});token=r.token;
+ const r=await post(d.role==='admin'?{action:'adminLogin',pin:d.password}:{action:'hostLogin',username:d.username,password:d.password});token=r.token;dashboardTab='manage';$('manageFilter').value='active';
  try{await loadDash(true);}catch(err){token='';throw err;}f.reset();$('modal').close();hide('publicPanel');show('dashboard');switchTab('manage');return undefined;
  });$('loginRole').onchange=()=>{const admin=$('loginRole').value==='admin';$('usernameLabel').classList.toggle('hidden',admin);$('usernameLabel').querySelector('input').required=!admin;};}
 function openApply(){modal('申請團主','<p class="muted">申請後需由管理員核准，才可登入開團。</p><form><label>團主名稱<input name="name" required maxlength="40"></label><label>團名<input name="teamName" required maxlength="80"></label><label>帳號（英文、數字、底線）<input name="username" required pattern="[A-Za-z0-9_.-]{4,40}" autocomplete="username"></label><label>自訂密碼（至少 12 字元，包含英文及數字）<input name="password" required minlength="12" maxlength="128" type="password" autocomplete="new-password"></label><label>再次確認密碼<input name="confirmPassword" required type="password" autocomplete="new-password"></label><button class="btn primary full">送出申請</button></form>',async(d,f)=>{if(d.password!==d.confirmPassword)throw new Error('兩次密碼不同');const {confirmPassword,...rest}=d;const r=await post({...rest,action:'hostApply'});f.reset();disableForm(f);return r;});}
 $('loginOpen').onclick=()=>token?(hide('publicPanel'),show('dashboard'),loadDash()):openLogin();$('applyOpen').onclick=openApply;
 $('backHome').onclick=()=>{hide('dashboard');show('publicPanel');loadEvents();loadAnnouncements();};
-async function logout(){try{if(token)await api({action:'logout'});}catch(e){}token='';dash=null;participantEvent='';hide('dashboard');show('publicPanel');hide('participantsPanel');$('participants').innerHTML='';$('managedEvents').innerHTML='';$('hosts').innerHTML='';$('members').innerHTML='';$('venues').innerHTML='';$('profileForm').reset();managedAnnouncements=[];managedAnnouncementEpoch++;$('managedAnnouncements').innerHTML='';hide('announcementTab');loadEvents();loadAnnouncements();}
+async function logout(){try{if(token)await api({action:'logout'});}catch(e){}token='';dash=null;resourceEpoch++;participantEvent='';hide('dashboard');show('publicPanel');hide('participantsPanel');$('participants').innerHTML='';$('managedEvents').innerHTML='';$('hosts').innerHTML='';$('members').innerHTML='';$('venues').innerHTML='';$('profileForm').reset();managedAnnouncements=[];managedAnnouncementEpoch++;$('managedAnnouncements').innerHTML='';hide('announcementTab');loadEvents();loadAnnouncements();}
 $('logout').onclick=logout;
 function dashNote(msg,error=false){note('dashMessage',msg,error);}
-async function loadDash(strict=false){const epoch=++dashEpoch,session=token;try{const r=await api({action:'dashboard'});if(epoch!==dashEpoch||token!==session)return;dash=r;const a=r.actor;
+async function loadDash(strict=false){const epoch=++dashEpoch,session=token;try{const r=await api({action:'dashboard',lite:'1',scope:$('manageFilter').value||'active'});if(epoch!==dashEpoch||token!==session)return;resourceEpoch++;dash={venues:[],members:[],hosts:[],archivedGroups:[],...r};const a=r.actor;
  $('dashTitle').textContent=a.role==='admin'?'管理員專區':'團主專區';$('dashIdentity').textContent=a.name+(a.teamName?' ｜ '+a.teamName:'');
  $('hostTab').classList.toggle('hidden',a.role!=='admin');$('announcementTab').classList.toggle('hidden',a.role!=='admin');if(a.role!=='admin'&&dashboardTab==='announcements')switchTab('manage');show('profileTab');
  const admin=a.role==='admin',pf=$('profileForm');$('profileNameLabel').textContent=admin?'管理員顯示名稱':'團主名稱';$('profileTeamLabel').textContent=admin?'團名（選填）':'團名';pf.elements.name.value=a.name||'';pf.elements.teamName.value=a.teamName||'';pf.elements.teamName.required=!admin;['currentPassword','password'].forEach(n=>{pf.elements[n].disabled=admin;pf.elements[n].closest('label').classList.toggle('hidden',admin);});
- renderManaged();renderVenues();renderMembers();renderHosts();return r;
+ renderManaged();
+ if(participantEvent&&!dash.events.some(e=>e.eventId===participantEvent)){participantEvent='';participantViewEpoch++;hide('participantsPanel');$('participants').innerHTML='';}
+ if(['venues','members','hosts'].includes(dashboardTab))await loadSection(dashboardTab);
+ return r;
  }catch(err){if(epoch!==dashEpoch||token!==session)return;if(strict)throw err;dashNote(err.message,true);if(/重新登入|逾時|權限已變更/.test(err.message)){token='';dash=null;hide('dashboard');show('publicPanel');alert(err.message);}}}
 $('dashRefresh').onclick=async()=>{await loadDash();if(participantEvent)await viewParticipants(participantEvent);if(dashboardTab==='announcements')await loadManagedAnnouncements();};
-function switchTab(tab){if(tab==='announcements'&&dash?.actor?.role!=='admin')return;dashboardTab=tab;['manage','venues','members','hosts','profile','announcements'].forEach(t=>$('panel-'+t).classList.toggle('hidden',t!==tab));document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('primary',b.dataset.tab===tab);b.classList.toggle('secondary',b.dataset.tab!==tab);});if(tab==='announcements')loadManagedAnnouncements();}
+function switchTab(tab){if(tab==='announcements'&&dash?.actor?.role!=='admin')return;dashboardTab=tab;['manage','venues','members','hosts','profile','announcements'].forEach(t=>$('panel-'+t).classList.toggle('hidden',t!==tab));document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('primary',b.dataset.tab===tab);b.classList.toggle('secondary',b.dataset.tab!==tab);});if(tab==='announcements')loadManagedAnnouncements();else if(['venues','members','hosts'].includes(tab))loadSection(tab);}
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab);});
+// 每個管理資料分類於點選時取得最新資料；舊請求不能蓋掉新登入或刷新結果。
+async function fetchResources(section,eventId=''){
+ const session=token,epoch=resourceEpoch,base=dash;
+ const r=await api({action:'dashboardResources',section,eventId});
+ if(session!==token||epoch!==resourceEpoch||dash!==base)throw new Error('管理資料已更新，請重新操作');
+ return r;
+}
+async function loadSection(section){
+ if(!dash||section==='hosts'&&dash.actor.role!=='admin')return;
+ const base=dash,el=$(section),ticket=++sectionEpochs[section];el.textContent='載入中…';
+ const add=section==='venues'?$('addVenue'):section==='members'?$('addMember'):null;if(add)add.disabled=true;
+ try{const r=await fetchResources(section);if(dash!==base||dashboardTab!==section||sectionEpochs[section]!==ticket)return;
+  Object.assign(dash,r);({venues:renderVenues,members:renderMembers,hosts:renderHosts})[section]();if(add)add.disabled=false;
+ }catch(err){if(dash===base&&dashboardTab===section&&sectionEpochs[section]===ticket)el.textContent=err.message+'（請點選更新資料重試）';}
+}
+async function openEventWithOptions(id='',copy=false){
+ const r=await fetchResources('eventForm',copy?'':id);Object.assign(dash,r);openEvent(id,copy);
+}
+async function batchWithOptions(id){
+ const r=await fetchResources('batch',id);Object.assign(dash,r);batch(id);
+}
 function archivedGroup(id){return (dash?.archivedGroups||[]).find(g=>g.hostId===id);}
 function renderManaged(){if(!dash)return;const mode=$('manageFilter').value;
  const list=dash.events.filter(e=>{const h=e.hidden;return mode==='all'||mode==='hidden'&&h||mode==='history'&&e.past&&!h||mode==='active'&&!e.past&&!h;});
- $('managedEvents').innerHTML=list.map(e=>'<div class="admin-event"><div class="admin-event-head"><strong>'+esc(e.title)+'｜'+esc(e.date)+' '+esc(e.startTime)+'</strong><span class="tag '+(e.registrationClosed?'closed':'')+'">'+esc(statusText(e))+'</span></div><p>團主 '+esc(e.hostName)+(archivedGroup(e.ownerId)?'（管理員接管）':'')+'｜'+esc(e.venue)+' '+esc(e.address)+(courtSummary(e.courts)?'<br>球場：'+esc(courtSummary(e.courts)):'')+'<br>正取 '+e.confirmed+'/'+e.capacity+'｜候補 '+e.waitlist+'｜需租借球拍 '+e.paddleCount+' 人</p><div class="card-actions">'+button('報名名單','view',e.eventId,'primary small')+button('編輯場次','editEvent',e.eventId,'secondary small')+button('複製場次','copyEvent',e.eventId,'secondary small')+(e.hidden?button('恢復顯示場次','restoreEvent',e.eventId,'secondary small'):button(e.status==='open'?'停止報名':'重新開放','toggle',e.eventId,'secondary small')+(e.status!=='cancelled'?button('取消活動','cancelEvent',e.eventId,'secondary small'):'')+button('隱藏場次','hideEvent',e.eventId,'secondary small'))+button('永久刪除場次','deleteEvent',e.eventId,'danger small')+'</div></div>').join('')||'<p class="empty">目前沒有符合的場次。</p>';
+ $('managedEvents').innerHTML=list.map(e=>'<div class="admin-event"><div class="admin-event-head"><strong>'+esc(e.title)+'｜'+esc(e.date)+' '+esc(e.startTime)+'</strong><span class="tag '+(e.registrationClosed?'closed':'')+'">'+esc(statusText(e))+'</span></div><p>團主 '+esc(e.hostName)+(e.archivedOwner||archivedGroup(e.ownerId)?'（管理員接管）':'')+'｜'+esc(e.venue)+' '+esc(e.address)+(courtSummary(e.courts)?'<br>球場：'+esc(courtSummary(e.courts)):'')+'<br>正取 '+e.confirmed+'/'+e.capacity+'｜候補 '+e.waitlist+'｜需租借球拍 '+e.paddleCount+' 人</p><div class="card-actions">'+button('報名名單','view',e.eventId,'primary small')+button('編輯場次','editEvent',e.eventId,'secondary small')+button('複製場次','copyEvent',e.eventId,'secondary small')+(e.hidden?button('恢復顯示場次','restoreEvent',e.eventId,'secondary small'):button(e.status==='open'?'停止報名':'重新開放','toggle',e.eventId,'secondary small')+(e.status!=='cancelled'?button('取消活動','cancelEvent',e.eventId,'secondary small'):'')+button('隱藏場次','hideEvent',e.eventId,'secondary small'))+button('永久刪除場次','deleteEvent',e.eventId,'danger small')+'</div></div>').join('')||'<p class="empty">目前沒有符合的場次。</p>';
 }
-$('manageFilter').onchange=renderManaged;
+$('manageFilter').onchange=()=>{$('managedEvents').textContent='載入中…';loadDash();};
 function memberChoice(members,forNew=true){return '<label>固定團友加入方式<select name="memberMode" class="member-mode"><option value="none">不加入固定團友</option><option value="selected">手動勾選固定團友</option><option value="all">自動加入全部固定團友</option></select></label><div class="checklist hidden">'+(members.length?members.map(m=>'<label class="choice"><input type="checkbox" name="memberIds" value="'+esc(m.memberId)+'">'+esc(m.name)+'（'+esc(m.level)+'）</label>').join(''):'<p class="muted">尚未建立固定團友名單。</p>')+'</div><p class="muted">加入場次的固定團友姓名／暱稱會公開顯示，請先取得球友同意。</p>';}
 function bindMembers(){const x=$('modalBody').querySelector('.member-mode');if(x)x.onchange=()=>x.closest('form').querySelector('.checklist').classList.toggle('hidden',x.value!=='selected');}
 function codesText(added){return added?.length?'\n請私下轉告各球友取消碼：\n'+added.map(a=>a.name+'：'+a.cancelCode+'（'+(a.status==='confirmed'?'正取':'候補 '+a.queueNo)+'）').join('\n'):'';}
@@ -219,8 +253,8 @@ function openEvent(id='',copy=false){const e=id?eventById(id,true):{},newEvent=!
  $('removeImage').onclick=()=>{uploaded='';$('imageFile').value='';hide('dmPreview');$('dmPreview').removeAttribute('src');};
  $('imageFile').onchange=()=>{const file=$('imageFile').files[0];if(!file)return;if(file.size>5*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type)){result('圖片格式或大小不符合規定',true);$('imageFile').value='';return;}const fr=new FileReader();fr.onload=()=>{$('dmPreview').src=fr.result;show('dmPreview');};fr.readAsDataURL(file);};bindMembers();
 }
-$('addEvent').onclick=()=>openEvent();
-async function changeEvent(id,status){const e=eventById(id,true);if(!confirm('確定將「'+e.title+'」'+(status==='open'?'重新開放？（仍受截止時間限制）':status==='hidden'?'隱藏？報名資料、活動狀態及公告會保留。':status==='restore'?'恢復顯示？原活動狀態及公告會保留。':'停止報名？') ))return;const r=await api({action:'eventState',eventId:id,status});dashNote(r.message);await loadDash();if(participantEvent===id)await viewParticipants(id);await loadEvents();}
+$('addEvent').onclick=async()=>{const b=$('addEvent');b.disabled=true;try{await openEventWithOptions();}catch(err){dashNote(err.message,true);}finally{b.disabled=false;}};
+async function changeEvent(id,status){const e=eventById(id,true);if(!confirm('確定將「'+e.title+'」'+(status==='open'?'重新開放？（仍受截止時間限制）':status==='hidden'?'隱藏？報名資料、活動狀態及公告會保留。':status==='restore'?'恢復顯示？原活動狀態及公告會保留。':'停止報名？') ))return;const r=await api({action:'eventState',eventId:id,status});dashNote(r.message);await loadDash();if(participantEvent===id&&dash?.events.some(e=>e.eventId===id))await viewParticipants(id);await loadEvents();}
 function cancelEvent(id){const e=eventById(id,true);modal('取消整場活動','<p>「'+esc(e.title)+'」將標示為取消，並停止報名及取消操作，名單保留供團主查閱。</p><form><label>取消公告<textarea name="announcement" required maxlength="300"></textarea></label><button class="btn danger full">確認取消活動</button></form>',async(d,f)=>{const r=await api({...d,action:'eventState',eventId:id,status:'cancelled'});disableForm(f);await loadDash();if(participantEvent===id)await viewParticipants(id);await loadEvents();return r;});}
 function permanent(id){const e=eventById(id,true);modal('永久刪除場次','<p class="announce">「'+esc(e.title)+'」及該場所有報名資料、取消及遞補紀錄將永久刪除，無法在網站復原。若只是不要顯示，請使用隱藏場次。</p><form><label>輸入目前登入密碼確認<input name="currentPassword" type="password" required autocomplete="current-password"></label><button class="btn danger full">永久刪除場次及報名</button></form>',async(d,f)=>{let r;try{r=await api({...d,action:'eventDelete',eventId:id});}finally{f.elements.currentPassword.value='';}disableForm(f);if(participantEvent===id){participantEvent='';hide('participantsPanel');}await loadDash();await loadEvents();return r;});}
 const historyActionLabels={cancel:'取消報名',removed:'管理端刪除報名',cleared:'清空名單移除',autoPromoted:'自動遞補',swapIn:'手動轉為正取',swapOut:'手動轉為候補'};
@@ -230,10 +264,18 @@ function historyRowsHTML(items){return items.map(x=>{
  return '<li class="history-entry"><div class="history-entry-head"><strong>'+esc(x.name)+'</strong><span class="history-kind '+(x.action==='autoPromoted'?'history-promoted':(['cancel','removed','cleared'].includes(x.action)?'history-cancelled':''))+'">'+esc(label)+'</span></div><div class="history-description">'+esc(old+(old&&next?' → ':'')+next)+'<span>｜'+esc(x.actor)+'</span></div>'+(x.reason?'<div class="history-reason">'+esc(x.reason)+'</div>':'')+'<time class="muted">'+esc(historyTime(x.time))+'</time></li>';
  }).join('');}
 function historyMoreHTML(page){return page?.next?button('顯示較早紀錄','moreHistory',page.next,'secondary small'):'';}
-function historyPanelHTML(page){const items=page?.items||[];
+function historyPanelHTML(page){
+ if(!page)return '<section class="registration-history" id="deferredHistory"><h4>取消及遞補紀錄</h4><p class="muted">需要查看誰取消、誰遞補時，點選下方按鈕。</p>'+button('查看取消及遞補紀錄','loadHistory','','secondary')+'</section>';
+ const items=page?.items||[];
  return '<section class="registration-history"><div class="section-head"><h4>取消及遞補紀錄（'+Number(page?.total||0)+' 筆）</h4></div><p class="muted">只有管理員與本場團主可查看；記錄自 2.0.8 版啟用後開始累積。取消碼驗證不代表能辨識實際操作人。</p><ul class="history-list" id="registrationHistoryList">'+historyRowsHTML(items)+'</ul>'+(items.length?'':'<p class="muted">目前沒有異動紀錄。</p>')+'<div id="registrationHistoryMore">'+historyMoreHTML(page)+'</div></section>';
 }
 let participantViewEpoch=0;
+async function loadHistory(){
+ const eid=participantEvent,epoch=participantViewEpoch;if(!eid)return;
+ const r=await api({action:'registrationHistory',eventId:eid});
+ if(participantEvent!==eid||participantViewEpoch!==epoch)return;
+ const el=$('deferredHistory');if(el)el.outerHTML=historyPanelHTML(r.history);
+}
 async function moreHistory(before){const eid=participantEvent,epoch=participantViewEpoch;if(!eid||!before)return;
  const r=await api({action:'registrationHistory',eventId:eid,before});
  if(participantEvent!==eid||participantViewEpoch!==epoch)return;
@@ -279,10 +321,13 @@ let announcementList=[],managedAnnouncements=[],announcementEpoch=0,managedAnnou
 let showOlderAnnouncements=false;
 const annDate=v=>v&&!isNaN(+new Date(v))?new Date(v).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'}):'';
 function announcementImage(url){const u=String(url||'');return /^https:\/\/drive\.google\.com\/thumbnail\?id=[A-Za-z0-9_-]+&sz=w1600$/.test(u)?u:'';}
-function announcementContent(p){const img=announcementImage(p.imageUrl);return '<div class="announcement-content">'+(p.body?'<div class="announcement-text">'+esc(p.body)+'</div>':'')+(img?'<a href="'+esc(img)+'" target="_blank" rel="noopener noreferrer" class="announcement-image-link"><img class="announcement-picture" loading="lazy" src="'+esc(img)+'" alt="'+esc(p.title)+' 的公告圖片"><span>點圖片放大</span></a>':'')+'</div>';}
+function announcementContent(p,defer=false){const img=announcementImage(p.imageUrl);return '<div class="announcement-content">'+(p.body?'<div class="announcement-text">'+esc(p.body)+'</div>':'')+(img?'<a href="'+esc(img)+'" target="_blank" rel="noopener noreferrer" class="announcement-image-link"><img class="announcement-picture" loading="lazy" '+(defer?'data-src':'src')+'="'+esc(img)+'" alt="'+esc(p.title)+' 的公告圖片"><span>點圖片放大</span></a>':'')+'</div>';}
 function renderAnnouncements(){
  const list=showOlderAnnouncements?announcementList:announcementList.slice(0,3);
- $('publicAnnouncements').innerHTML=list.map(p=>'<details class="announcement-post"><summary><span class="announcement-summary"><span class="tag">'+esc(p.category)+'</span><strong>'+esc(p.title)+'</strong></span><span class="announcement-meta">'+esc(annDate(p.createdAt))+' · 查看公告</span></summary>'+announcementContent(p)+'</details>').join('')||'<p class="muted announcement-empty">目前沒有新公告。</p>';
+ $('publicAnnouncements').innerHTML=list.map(p=>'<details class="announcement-post"><summary><span class="announcement-summary"><span class="tag">'+esc(p.category)+'</span><strong>'+esc(p.title)+'</strong></span><span class="announcement-meta">'+esc(annDate(p.createdAt))+' · 查看公告</span></summary>'+announcementContent(p,true)+'</details>').join('')||'<p class="muted announcement-empty">目前沒有新公告。</p>';
+ // details 的 toggle 只在展開後指定實際圖片網址。
+ const holder=$('publicAnnouncements');
+ if(holder.querySelectorAll)holder.querySelectorAll('details').forEach(el=>el.addEventListener('toggle',()=>{if(el.open)el.querySelectorAll('img[data-src]').forEach(img=>{img.src=img.dataset.src;img.removeAttribute('data-src');});}));
  $('moreAnnouncements').classList.toggle('hidden',announcementList.length<=3);
  $('moreAnnouncements').textContent=showOlderAnnouncements?'收合較早公告':'查看全部公告（'+announcementList.length+' 則）';
 }
@@ -340,11 +385,11 @@ $('addAnnouncement').onclick=()=>openAnnouncement();
  try{
  switch(act){
  case 'share':await share(id);break;case 'register':openRegister(id);break;case 'groupRegister':openGroupRegister(id);break;case 'cancel':openCancel(id);break;
- case 'managerRegister':openRegister(id,true);break;case 'managerGroupRegister':openGroupRegister(id,true);break;case 'view':await viewParticipants(id,true);break;case 'moreHistory':await moreHistory(id);break;
- case 'editEvent':openEvent(id);break;case 'copyEvent':openEvent(id,true);break;
+ case 'managerRegister':openRegister(id,true);break;case 'managerGroupRegister':openGroupRegister(id,true);break;case 'view':await viewParticipants(id,true);break;case 'moreHistory':await moreHistory(id);break;case 'loadHistory':await loadHistory();break;
+ case 'editEvent':await openEventWithOptions(id);break;case 'copyEvent':await openEventWithOptions(id,true);break;
  case 'toggle':await changeEvent(id,eventById(id,true).status==='open'?'closed':'open');break;case 'hideEvent':await changeEvent(id,'hidden');break;case 'restoreEvent':await changeEvent(id,'restore');break;
  case 'cancelEvent':cancelEvent(id);break;case 'deleteEvent':permanent(id);break;
- case 'batch':batch(id);break;case 'clear':clearRegs(id);break;
+ case 'batch':await batchWithOptions(id);break;case 'clear':clearRegs(id);break;
  case 'editVenue':openVenue(id);break;case 'editMember':openMember(id);break;
  case 'deleteVenue':case 'deleteMember':if(confirm('確定刪除？不影響已建立的活動及報名。')){const r=await api({action:act==='deleteVenue'?'venueDelete':'memberDelete',[act==='deleteVenue'?'venueId':'memberId']:id});dashNote(r.message);await loadDash();}break;
  case 'approve':case 'reject':case 'disable':if(confirm('確定變更此團主帳號狀態？')){const r=await api({action:'hostStatus',hostId:id,status:{approve:'approved',reject:'rejected',disable:'disabled'}[act]});dashNote(r.message);await loadDash();}break;
